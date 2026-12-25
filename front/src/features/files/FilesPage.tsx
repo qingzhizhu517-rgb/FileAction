@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useSession } from "../../app/session";
 import { items } from "../../shared/api";
+import { appPath } from "../../shared/basePath";
 import { Empty, ErrorNotice } from "../../shared/ui";
 import type {
   DocumentItem,
@@ -98,7 +99,7 @@ export function FilesPage() {
         <div>
           <h1>文件空间</h1>
         </div>
-        <a className="files-how" href="/intro/">
+        <a className="files-how" href={appPath("/intro/")}>
           看看文启如何理解 <ArrowUpRight size={15} />
         </a>
       </div>

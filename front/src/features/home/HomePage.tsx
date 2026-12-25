@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import wenqiIcon from "../../../../frontend/wenqi-icon.svg";
+import { appPath } from "../../shared/basePath";
 
 export function ProductBrand() {
   return (
@@ -16,13 +17,13 @@ export function ProductBrand() {
 export function HomePage() {
   useEffect(() => {
     window.location.replace(
-      "/intro/" + window.location.search + window.location.hash,
+      appPath("/intro/") + window.location.search + window.location.hash,
     );
   }, []);
   return (
     <main className="loading-screen">
       <p role="status">正在打开文启首页…</p>
-      <a className="entry-back" href="/intro/">
+      <a className="entry-back" href={appPath("/intro/")}>
         进入文启首页
       </a>
     </main>

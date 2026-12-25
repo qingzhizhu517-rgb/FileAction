@@ -24,6 +24,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { ApiClient, ApiError } from "../shared/api";
+import { BASE_PATH, appPath } from "../shared/basePath";
 import { Brand, ErrorNotice } from "../shared/ui";
 import type { User } from "../shared/types";
 import { SessionContext } from "./session";
@@ -53,7 +54,7 @@ export function FormalApp() {
   );
   return (
     <QueryClientProvider client={cache}>
-      <BrowserRouter>
+      <BrowserRouter basename={BASE_PATH || undefined}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/index.html" element={<HomePage />} />
@@ -71,7 +72,7 @@ function Application({ cache }: { cache: QueryClient }) {
     cache.clear();
     cache.setQueryData(["session"], null);
   }, [cache]);
-  const api = useMemo(() => new ApiClient("/api/v1", reset), [reset]);
+  const api = useMemo(() => new ApiClient(appPath("/api/v1"), reset), [reset]);
   const session = useQuery({
     queryKey: ["session"],
     queryFn: async ({ signal }) => {
@@ -88,7 +89,7 @@ function Application({ cache }: { cache: QueryClient }) {
     return (
       <main className="loading-screen" role="status">
         正在检查登录状态…
-        <a className="entry-back" href="/intro/">
+        <a className="entry-back" href={appPath("/intro/")}>
           返回首页
         </a>
       </main>
@@ -99,7 +100,7 @@ function Application({ cache }: { cache: QueryClient }) {
         <Brand />
         <h1>服务尚未就绪</h1>
         <p>文件服务暂时无法连接，请稍后重试。</p>
-        <a className="entry-back" href="/intro/">
+        <a className="entry-back" href={appPath("/intro/")}>
           返回首页
         </a>
         <ErrorNotice
@@ -111,7 +112,7 @@ function Application({ cache }: { cache: QueryClient }) {
   if (!session.data)
     return (
       <>
-        <a className="entry-back entry-auth-back" href="/intro/">
+        <a className="entry-back entry-auth-back" href={appPath("/intro/")}>
           ← 返回首页
         </a>
         <Routes>
@@ -160,7 +161,7 @@ function Application({ cache }: { cache: QueryClient }) {
     <SessionContext.Provider value={{ user, api, logout }}>
       <div className="formal-app">
         <header className="app-header">
-          <a className="brand-link" href="/intro/" aria-label="文启首页">
+          <a className="brand-link" href={appPath("/intro/")} aria-label="文启首页">
             <ProductBrand />
           </a>
           <nav aria-label="主导航">
@@ -191,7 +192,7 @@ function Application({ cache }: { cache: QueryClient }) {
                   <Package size={15} />
                   成果包
                 </NavLink>
-                <a href="/intro/">产品解读方式</a>
+                <a href={appPath("/intro/")}>产品解读方式</a>
               </div>
             </details>
           </nav>

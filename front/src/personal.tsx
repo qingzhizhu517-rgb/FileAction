@@ -6,11 +6,12 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes, Navigate } from "react-router";
 import { ApiClient, ApiError } from "./shared/api";
+import { BASE_PATH, appPath } from "./shared/basePath";
 import { AuthForm } from "./features/auth/AuthForm";
 import { ErrorNotice } from "./shared/ui";
 import type { User } from "./shared/types";
 
-const api = new ApiClient();
+const api = new ApiClient(appPath("/api/v1"));
 function Entry() {
   const [pending, setPending] = useState(true);
   const [error, setError] = useState<unknown>();
@@ -18,7 +19,7 @@ function Entry() {
     const controller = new AbortController();
     void api
       .request<User>("/auth/me", { signal: controller.signal })
-      .then(() => window.location.replace("/files"))
+      .then(() => window.location.replace(appPath("/files")))
       .catch((e) => {
         if (controller.signal.aborted) return;
         if (!(e instanceof ApiError && e.status === 401)) setError(e);
@@ -36,15 +37,15 @@ function Entry() {
     return (
       <main className="loading-screen">
         <ErrorNotice error={error} retry={() => window.location.reload()} />
-        <a href="/intro/">返回首页</a>
+        <a href={appPath("/intro/")}>返回首页</a>
       </main>
     );
   const form = (
-    <AuthForm api={api} onLogin={() => window.location.replace("/files")} />
+    <AuthForm api={api} onLogin={() => window.location.replace(appPath("/files"))} />
   );
   return (
     <>
-      <a className="entry-back entry-auth-back" href="/intro/">
+      <a className="entry-back entry-auth-back" href={appPath("/intro/")}>
         ← 返回首页
       </a>
       <Routes>
@@ -57,7 +58,7 @@ function Entry() {
 }
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={BASE_PATH || undefined}>
       <Entry />
     </BrowserRouter>
   </StrictMode>,

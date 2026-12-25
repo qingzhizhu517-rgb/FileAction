@@ -119,11 +119,21 @@ export function introPage(sourceDirectory: string): Plugin {
       );
     },
     async generateBundle() {
+      const base = config?.base && config.base !== "/"
+        ? (config.base.endsWith("/") ? config.base : config.base + "/")
+        : "/";
       for (const name of await assets(sourceDirectory)) {
+        let source: Buffer | string = await readFile(resolve(sourceDirectory, name));
+        if (name === "index.html" && base !== "/") {
+          source = source
+            .toString("utf8")
+            .replaceAll('href="/intro/"', `href="${base}intro/"`)
+            .replaceAll('href="/files"', `href="${base}files"`);
+        }
         this.emitFile({
           type: "asset",
           fileName: `intro/${name}`,
-          source: await readFile(resolve(sourceDirectory, name)),
+          source,
         });
       }
     },

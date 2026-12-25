@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { introPage } from "./introPlugin.js";
 
 export default defineConfig({
+  base: env.VITE_BASE_PATH || "/",
   plugins: [
     react(),
     introPage(fileURLToPath(new URL("../frontend/", import.meta.url))),

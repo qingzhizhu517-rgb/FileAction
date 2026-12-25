@@ -34,6 +34,7 @@ import { SettingsPage } from "../features/settings/SettingsPage";
 import { WorkspacePage } from "../features/workspace/WorkspacePage";
 import { ActionsPage } from "../features/actions/ActionsPage";
 import { DeliverablesPage } from "../features/deliverables/DeliverablesPage";
+import { PresetsPage } from "../features/presets/PresetsPage";
 import { HomePage, ProductBrand } from "../features/home/HomePage";
 import "../features/home/entry.css";
 import "../features/home/files-entry.css";
@@ -58,6 +59,7 @@ export function FormalApp() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/index.html" element={<HomePage />} />
+          <Route path="/presets" element={<PresetsPage />} />
           <Route path="*" element={<Application cache={cache} />} />
         </Routes>
       </BrowserRouter>
@@ -115,6 +117,9 @@ function Application({ cache }: { cache: QueryClient }) {
         <a className="entry-back entry-auth-back" href={appPath("/intro/")}>
           ← 返回首页
         </a>
+        <Link className="entry-preset-link" to="/presets">
+          直接体验预设流程 →
+        </Link>
         <Routes>
           <Route
             path="/login"
@@ -169,6 +174,7 @@ function Application({ cache }: { cache: QueryClient }) {
               <Grid2X2 size={15} />
               文件空间
             </NavLink>
+            <NavLink to="/presets">预设流程</NavLink>
             <details className="entry-more-nav">
               <summary>
                 更多 <ChevronDown size={14} aria-hidden="true" />

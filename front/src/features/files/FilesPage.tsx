@@ -121,6 +121,19 @@ export function FilesPage() {
           上传并理解 <ArrowRight size={17} />
         </button>
       </section>
+      <section className="preset-entry-bar" aria-label="预设体验流程">
+        <span>
+          <strong>预设流程</strong>：无需上传，直接体验两份内置通知文件
+        </span>
+        <div>
+          <Link to="/presets?flow=scholarship">
+            流程一：奖学金评审通知解读 <ArrowRight size={14} />
+          </Link>
+          <Link to="/presets?flow=grant">
+            流程二：国家助学金公示名单查询 <ArrowRight size={14} />
+          </Link>
+        </div>
+      </section>
       {uploaded && (
         <section
           className="temporary-bar upload-success"

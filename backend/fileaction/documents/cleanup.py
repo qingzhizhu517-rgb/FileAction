@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import suppress
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update, text
 
 from fileaction.db.models import blob_cleanup_jobs, documents
 from fileaction.db.session import ActorContext, tenant_transaction
@@ -18,6 +18,16 @@ class CleanupWorker:
         self.cos = cos
         self.bucket = bucket
 
+    async def recover_stale(self, actor: ActorContext) -> None:
+        # COS calls have a 20-second timeout. A much older running job was
+        # interrupted; retrying an exact object deletion is idempotent.
+        async with tenant_transaction(self.repository.factory, actor) as session:
+            await session.execute(update(blob_cleanup_jobs).where(
+                blob_cleanup_jobs.c.owner_id == actor.user_id,
+                blob_cleanup_jobs.c.status == "running",
+                blob_cleanup_jobs.c.updated_at < func.now() - text("interval '10 minutes'"),
+            ).values(status="pending", updated_at=func.now()))
+
     async def run_once(self, actor: ActorContext) -> dict:
         async with tenant_transaction(self.repository.factory, actor) as session:
             row = (await session.execute(select(blob_cleanup_jobs).where(
@@ -27,7 +37,8 @@ class CleanupWorker:
                 # claim the same failed row and starve known cleanup targets.
                 or_(blob_cleanup_jobs.c.status != "failed", and_(
                     blob_cleanup_jobs.c.cos_version_id.is_not(None),
-                    blob_cleanup_jobs.c.cos_version_id != "")),
+                    blob_cleanup_jobs.c.cos_version_id != "",
+                    blob_cleanup_jobs.c.updated_at < func.now() - text("interval '1 minute'"))),
             ).order_by(blob_cleanup_jobs.c.created_at, blob_cleanup_jobs.c.id).with_for_update(skip_locked=True).limit(1))).mappings().first()
             if row is None:
                 return {"status": "idle"}

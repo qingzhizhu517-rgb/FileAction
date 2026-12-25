@@ -113,3 +113,42 @@ def test_text_pdf_extracts_real_page_text():
     document = parse_document("synthetic.pdf", output.getvalue())
     assert document.segments[0].text == "Synthetic notice"
     assert document.segments[0].locator.startswith("第1页")
+
+
+def test_pptx_extracts_slide_text_and_table_with_locations():
+    from pptx import Presentation
+    from pptx.util import Inches
+    source = Presentation()
+    slide = source.slides.add_slide(source.slide_layouts[6])
+    slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(1)).text = '合成演示正文'
+    table = slide.shapes.add_table(1, 1, Inches(1), Inches(2), Inches(2), Inches(1)).table
+    table.cell(0, 0).text = '合成表格'
+    stream = io.BytesIO(); source.save(stream)
+    parsed = parse_document('合成.pptx', stream.getvalue())
+    assert any('第1页' in s.locator and '合成演示正文' in s.text for s in parsed.segments)
+    assert any('第1页' in s.locator and '合成表格' in s.text for s in parsed.segments)
+
+
+def test_xlsx_extracts_sheet_and_cell_information():
+    from openpyxl import Workbook
+    book = Workbook(); sheet = book.active; sheet.title = '合成表'
+    sheet['A1'] = '合成字段'; sheet['B1'] = 42
+    stream = io.BytesIO(); book.save(stream)
+    parsed = parse_document('合成.xlsx', stream.getvalue())
+    assert any('合成表' in s.locator and '合成字段' in s.text and '42' in s.text for s in parsed.segments)
+
+
+def test_xlsx_extracts_rows_with_empty_first_cell():
+    from openpyxl import Workbook
+    book = Workbook(); book.active['B2'] = '内容'
+    stream = io.BytesIO(); book.save(stream)
+    parsed = parse_document('sparse.xlsx', stream.getvalue())
+    assert any('第2行' in s.locator and 'B2: 内容' in s.text for s in parsed.segments)
+
+
+def test_broken_presentation_and_zip_bomb_are_rejected():
+    with pytest.raises(ParseError): parse_document('bad.pptx', b'not-pptx')
+    payload = io.BytesIO()
+    with zipfile.ZipFile(payload, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('ppt/presentation.xml', b'x' * (101 * 1024 * 1024))
+    with pytest.raises(ParseError, match='解压'): parse_document('bomb.pptx', payload.getvalue())

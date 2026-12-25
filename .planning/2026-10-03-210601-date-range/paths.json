@@ -1,5 +1,0 @@
-[
-  "src/web/app.js",
-  "tests/quicklook.test.cjs",
-  "tests/quicklook_browser.cjs"
-]

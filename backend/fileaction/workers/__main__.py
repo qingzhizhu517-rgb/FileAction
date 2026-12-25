@@ -9,6 +9,9 @@ from fileaction.db.session import create_session_factory
 from fileaction.storage_adapters.temporary import TemporaryStore
 from fileaction.documents.service import DocumentService
 from fileaction.documents.repository import DocumentRepository
+from fileaction.documents.cleanup import CleanupWorker
+from fileaction.documents.cleanup_scheduler import CleanupQueue, CleanupScheduler
+from fileaction.storage_adapters.cos import CosBlobStore, CosConfiguration
 from fileaction.workspaces.service import WorkspaceService
 from fileaction.workspaces.repository import WorkspaceRepository
 from fileaction.runs.repository import RunRepository
@@ -47,7 +50,22 @@ async def main():
             except Exception:
                 print('WORKER_DEPENDENCY_ERROR',flush=True)
                 await asyncio.sleep(2)
+    async def cleanup():
+        if not settings.cos_configured:
+            return
+        from qcloud_cos import CosConfig, CosS3Client
+        config=CosConfig(Region=settings.cos_region,SecretId=settings.cos_secret_id,SecretKey=settings.cos_secret_key,Token=settings.cos_session_token,Scheme="https",Timeout=20)
+        cos=CosBlobStore(CosConfiguration(settings.cos_bucket,settings.cos_region,settings.cos_prefix,settings.cos_sse_mode or "AES256",settings.cos_object_mode),CosS3Client(config,retry=0))
+        scheduler=CleanupScheduler(CleanupQueue(dispatch),CleanupWorker(docs.repository,cos,settings.cos_bucket))
+        while True:
+            try:
+                if not await scheduler.tick(): await asyncio.sleep(5)
+            except asyncio.CancelledError: raise
+            except Exception:
+                print('CLEANUP_DEPENDENCY_ERROR',flush=True)
+                await asyncio.sleep(5)
     tasks=[asyncio.create_task(consume(i)) for i in range(4)]
+    tasks.append(asyncio.create_task(cleanup()))
     try: await asyncio.gather(*tasks)
     finally:
         for task in tasks: task.cancel()

@@ -24,6 +24,10 @@ export class ApiClient {
   reset() {
     this.csrf = undefined;
   }
+  eventStreamUrl(path: string): string {
+    if (!path.startsWith('/') || path.startsWith('//')) throw new Error('无效的API路径');
+    return this.base + path;
+  }
   async request<T = void>(path: string, options: Options = {}): Promise<T> {
     if (!path.startsWith("/") || path.startsWith("//"))
       throw new Error("无效的API路径");
@@ -55,7 +59,7 @@ export class ApiClient {
     if (options.idempotencyKey)
       headers.set("Idempotency-Key", options.idempotencyKey);
     // Anonymous nonce is consumed by an attempted login/register, even on failure.
-    if (method === "POST" && ["/auth/login", "/auth/register", "/auth/demo-login"].includes(path))
+    if (method === "POST" && ["/auth/login", "/auth/register"].includes(path))
       this.reset();
     let response: Response;
     try {

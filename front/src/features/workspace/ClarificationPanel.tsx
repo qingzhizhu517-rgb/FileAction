@@ -114,7 +114,7 @@ function ClarificationCard({ item, disabled, operations, onProgress }: {
       const doc = parsed ?? await operations.upload(file!); setParsed(doc);
       await operations.attach(doc); setAttached(true); setFile(undefined); setSkipped(false); setMode(undefined);
       report({ material: true, skipped: false, draft: answer.trim() !== confirmedAnswer });
-    }); }}><label className="clarification-upload" htmlFor={`clarification-file-${item.id}`}>选择补充材料<input id={`clarification-file-${item.id}`} aria-label="选择补充材料" type="file" accept=".txt,.md,.pdf,.docx" disabled={blocked || Boolean(parsed)} onChange={event => { const next = event.target.files?.[0]; setFile(next); setError(undefined); report({ draft: Boolean(next) || answer.trim() !== confirmedAnswer }); }} /><small>TXT / Markdown / PDF / DOCX · 不超过 10 MiB</small></label>
+    }); }}><label className="clarification-upload" htmlFor={`clarification-file-${item.id}`}>选择补充材料<input id={`clarification-file-${item.id}`} aria-label="选择补充材料" type="file" accept=".txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.log,.pdf,.doc,.docx,.ppt,.pptx,.pps,.ppsx,.xls,.xlsx,.xlsm" disabled={blocked || Boolean(parsed)} onChange={event => { const next = event.target.files?.[0]; setFile(next); setError(undefined); report({ draft: Boolean(next) || answer.trim() !== confirmedAnswer }); }} /><small>文档 / 演示文稿 / 表格 / 文本 PDF · 不超过 10 MiB</small></label>
       {file && <p>已选择：{file.name}</p>}
       {parsed && !attached && <p>文件已解析，尚未加入本次材料。可重试附加，不会重复上传。</p>}
       <p>默认仅用于本次，不自动云端长期保存或建立索引；模型外发需另行确认。</p>

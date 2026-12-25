@@ -1,5 +1,6 @@
 """受租约保护的生成Worker；sent账本禁止自动重发。"""
 import asyncio
+import time
 from contextlib import suppress
 from datetime import datetime,timezone
 from uuid import uuid4
@@ -7,6 +8,7 @@ from sqlalchemy import update
 from fileaction.agent.graph import BoundedAgent, resolve_tools
 from fileaction.agent.contracts import Plan
 from fileaction.agent.contracts import AgentError
+from fileaction.agent.gateway import RUN_TIMEOUT_SECONDS
 from fileaction.runs.errors import RunError
 from fileaction.runs.repository import uid
 from fileaction.db.models import run_manifests
@@ -57,7 +59,7 @@ class GenerationWorker:
                     if (now-row['created_at']).total_seconds()>120: raise RunError('QUEUE_TIMEOUT')
                     started=now.isoformat()
                     await db.execute(update(run_manifests).where(run_manifests.c.id==header['id']).values(header_json={**header['header_json'],'started_at':started}))
-                remaining=150-(now-datetime.fromisoformat(started)).total_seconds()
+                remaining=RUN_TIMEOUT_SECONDS-(now-datetime.fromisoformat(started)).total_seconds()
                 if remaining<=0: raise RunError('RUN_TIMEOUT')
             async with asyncio.timeout(remaining):
                 await repo.phase(actor,identifier,self.worker_id,'preparing_context')
@@ -77,7 +79,17 @@ class GenerationWorker:
                         if record['state']=='received' and record['request_fingerprint']==fingerprint and response is not None: return response
                         raise RunError('MODEL_OUTCOME_UNKNOWN')
                     await repo.begin_call(actor,identifier,self.worker_id,number,fingerprint)
-                    response=await self.gateway.generate(policy,payload)
+                    if stage == 'generating' and callable(getattr(self.gateway, 'generate_stream', None)):
+                        last_update = 0.0
+                        async def draft(value):
+                            nonlocal last_update
+                            now = time.monotonic()
+                            if now - last_update >= 0.1:
+                                await self.service.content.draft(actor, identifier, value)
+                                last_update = now
+                        response=await self.gateway.generate_stream(policy,payload,draft)
+                    else:
+                        response=await self.gateway.generate(policy,payload)
                     await self.service.content.response(actor,identifier,number,response)
                     await repo.received(actor,identifier,self.worker_id,number)
                     return response
@@ -104,6 +116,7 @@ class GenerationWorker:
         finally:
             heartbeat.cancel()
             with suppress(asyncio.CancelledError): await heartbeat
+            with suppress(Exception): await self.service.content.clear_draft(actor, identifier)
             try:
                 row,_=await repo.get(actor,identifier)
                 if row['status'] not in {'queued','running'}: await self.service.content.release(actor,row['temporary_ref'],identifier)

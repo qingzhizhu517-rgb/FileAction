@@ -27,7 +27,7 @@ SESSION_IDLE = timedelta(hours=24)
 NONCE_AGE = 600
 
 
-@dataclass(frozen=True)
+@dataclass
 class AuthError(Exception):
     code: str
     message: str

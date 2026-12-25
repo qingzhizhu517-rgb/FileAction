@@ -1,6 +1,7 @@
 """Hybrid 范围冻结与复核：只读本机存储，不调用 Embedding。"""
 from urllib.parse import urlsplit
 from fileaction.indexing.embedding import profile_hash
+from fileaction.agent.gateway import MODEL_REQUEST_TIMEOUT_SECONDS, RUN_TIMEOUT_SECONDS
 from .service import WorkspaceError, content_hash
 
 
@@ -57,7 +58,7 @@ async def configure(provider, actor, manifest):
     )
     manifest['budgets'] = dict(
         model_calls=2 if manifest['kind'] in {'chat', 'propose_actions'} else 1,
-        tool_calls=6, model_request_seconds=60, total_seconds=150, queue_seconds=120,
+        tool_calls=6, model_request_seconds=MODEL_REQUEST_TIMEOUT_SECONDS, total_seconds=RUN_TIMEOUT_SECONDS, queue_seconds=120,
         context_characters=40000, context_input_units=16000,
     )
     manifest['coverage'] = 'selected_excerpts'

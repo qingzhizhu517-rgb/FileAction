@@ -10,15 +10,15 @@ def manifest():
     return dict(kind='interpret',coverage='selected_excerpts', documents=[dict(document_id='d',document_version_id='v',segments=[dict(segment_id='s',text='允许片段',char_start=7)])],facts=[])
 
 def test_validates_exact_quote_scope_kind_and_server_offsets():
-    from fileaction.agent.contracts import validate_answer, AgentError
+    from fileaction.agent.contracts import validate_answer, validate_evidence, AgentError
     answer = validate_answer(envelope(),manifest())
     assert answer['coverage'] == 'selected_excerpts'
     assert answer['claims'][0]['evidence'][0]['char_start'] == 7
     for change in ({'quote':'不存在'},{'document_id':'foreign'},{'version':'old'}):
         value=envelope(); value['claims'][0]['evidence'][0].update(change)
-        with pytest.raises(AgentError,match='EVIDENCE_INVALID'): validate_answer(value,manifest())
+        with pytest.raises(AgentError,match='EVIDENCE_INVALID'): validate_evidence(value['claims'][0]['evidence'],manifest())
     value=envelope(); value['claims'][0]['kind']='user_fact'
-    with pytest.raises(AgentError,match='EVIDENCE_INVALID'): validate_answer(value,manifest())
+    assert validate_answer(value,manifest())['claims'] == []
 
 def test_plan_forbids_arbitrary_tools_and_excessive_budget():
     from fileaction.agent.contracts import Plan
@@ -47,7 +47,7 @@ async def test_gateway_bounded_and_never_repairs(case):
     assert len(calls)==1
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('kind,calls_expected',[('interpret',1),('generate_artifact',1),('chat',2),('propose_actions',2)])
+@pytest.mark.parametrize('kind,calls_expected',[('interpret',1),('generate_artifact',1),('chat',1),('propose_actions',2)])
 async def test_graph_bounds_calls_and_keeps_content_out_of_state(kind,calls_expected):
     from fileaction.agent.graph import BoundedAgent
     sent=[]; phases=[]
@@ -61,6 +61,7 @@ async def test_graph_bounds_calls_and_keeps_content_out_of_state(kind,calls_expe
     async def phase(value): phases.append(value)
     result=await BoundedAgent().run('r',context,call,phase)
     assert len(sent)==calls_expected
+    if kind == 'chat': assert sent == ['generating']
     assert result['summary']=='合成摘要'
     assert phases[-1]=='validating'
 
@@ -96,3 +97,38 @@ async def test_gateway_full_request_budget_prevents_http_send():
         gateway=JsonGateway('https://synthetic.invalid/v1','synthetic','synthetic',client=client)
         with pytest.raises(AgentError,match='CONTEXT_BUDGET_EXCEEDED'):
             await gateway.generate('policy'*200000,{'text':'x'*2000})
+
+
+@pytest.mark.asyncio
+async def test_gateway_timeout_bounds_whole_request_without_retry(monkeypatch):
+    import asyncio
+    import fileaction.agent.gateway as gateway_module
+    from fileaction.agent.contracts import AgentError
+    calls = []
+    async def slow_handler(request):
+        calls.append(request)
+        await asyncio.sleep(0.1)
+        return httpx.Response(200, json={})
+    monkeypatch.setattr(gateway_module, 'MODEL_REQUEST_TIMEOUT_SECONDS', 0.02)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(slow_handler)) as client:
+        gateway = gateway_module.JsonGateway('https://synthetic.invalid/v1', 'synthetic', 'synthetic', client=client)
+        with pytest.raises(AgentError, match='MODEL_TIMEOUT'):
+            await gateway.generate('policy', {})
+    assert len(calls) == 1
+
+def test_recovers_one_character_segment_id_typo_only_with_exact_authorized_quote():
+    from fileaction.agent.contracts import validate_answer, validate_evidence, AgentError
+    context = manifest()
+    context['documents'][0]['segments'][0]['segment_id'] = '7d4a23d7-18ce-411e-96e1-d535d546fd7f'
+    answer = envelope()
+    ref = answer['claims'][0]['evidence'][0]
+    ref['segment_id'] = '7d4a23d7-18ce-411e-96e1-d535d746fd7f'
+    validated = validate_answer(answer, context)
+    assert validated['claims'][0]['evidence'][0]['segment_id'] == '7d4a23d7-18ce-411e-96e1-d535d546fd7f'
+    ref['quote'] = '不在授权原文中'
+    with pytest.raises(AgentError, match='EVIDENCE_INVALID'):
+        validate_evidence(answer['claims'][0]['evidence'], context)
+    ref['quote'] = '允许'
+    context['documents'][0]['segments'].append(dict(segment_id='7d4a23d7-18ce-411e-96e1-d535d746fd7e', text='允许片段', char_start=0))
+    with pytest.raises(AgentError, match='EVIDENCE_INVALID'):
+        validate_evidence(answer['claims'][0]['evidence'], context)

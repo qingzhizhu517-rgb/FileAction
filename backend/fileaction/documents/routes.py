@@ -45,7 +45,7 @@ async def operation(awaitable):
             message, status = storage_messages[code]
             raise AuthError(code, message, status) from None
         status = 404 if code in {"RESOURCE_NOT_FOUND", "TEMPORARY_CONTENT_EXPIRED"} else 413 if code in {"FILE_TOO_LARGE", "QUOTA_EXCEEDED"} else 429 if code == "UPLOAD_LIMIT_EXCEEDED" else 408 if code == "UPLOAD_TIMEOUT" else 403 if code in {"CONSENT_REQUIRED", "SESSION_REVOKED"} else 503 if code in {"DEPENDENCY_UNAVAILABLE", "COS_NOT_CONFIGURED", "COS_UNAVAILABLE"} else 409 if code in {"REVISION_CONFLICT", "CONFIRMATION_REQUIRED"} else 400
-        messages = {"RESOURCE_NOT_FOUND": "文件不存在或已失效", "FILE_TOO_LARGE": "文件为空或超过10 MiB限制", "DOCUMENT_PARSE_FAILED": "无法解析文件，请使用TXT、Markdown、文本PDF或DOCX", "CONSENT_REQUIRED": "保存到云端需要确认当前存储说明", "COS_NOT_CONFIGURED": "云存储尚未配置，可以选择仅本次使用", "DEPENDENCY_UNAVAILABLE": "存储服务暂不可用", "QUOTA_EXCEEDED": "本账号文件或原件容量已达上限，请结束不再使用的内容后重试", "UPLOAD_LIMIT_EXCEEDED": "本账号已有两个文件正在上传，请稍后重试", "UPLOAD_TIMEOUT": "上传处理超时，请重试", "REVISION_CONFLICT": "文件已改变，请刷新后重新确认", "CONFIRMATION_REQUIRED": "请明确确认此操作"}
+        messages = {"RESOURCE_NOT_FOUND": "文件不存在或已失效", "FILE_TOO_LARGE": "文件为空或超过10 MiB限制", "DOCUMENT_PARSE_FAILED": "无法提取文件文本，请检查文件是否损坏、加密，或只包含图片", "CONSENT_REQUIRED": "保存到云端需要确认当前存储说明", "COS_NOT_CONFIGURED": "云存储尚未配置，可以选择仅本次使用", "DEPENDENCY_UNAVAILABLE": "存储服务暂不可用", "QUOTA_EXCEEDED": "本账号文件或原件容量已达上限，请结束不再使用的内容后重试", "UPLOAD_LIMIT_EXCEEDED": "本账号已有两个文件正在上传，请稍后重试", "UPLOAD_TIMEOUT": "上传处理超时，请重试", "REVISION_CONFLICT": "文件已改变，请刷新后重新确认", "CONFIRMATION_REQUIRED": "请明确确认此操作"}
         raise AuthError(code, messages.get(code, "文件操作失败，请重试"), status) from None
 
 

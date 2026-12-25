@@ -1,41 +1,22 @@
-# 本机状态
+# 本机、依赖和构建产物
 .DS_Store
-.obsidian/workspace.json
-.obsidian/workspace-mobile.json
-
-# 讲解视频渲染中间产物（帧序列，可重新生成）
-docs/06-讲解视频/build/
-docs/06-讲解视频/宣传片/build/
-
-# 常见缓存
 __pycache__/
+*.py[cod]
 node_modules/
+.venv/
+.pytest_cache/
 .env
-.env.*
-!.env.example
-.venv/
-.pytest_cache/
-
-# 概念动画成片默认仅本地保留；指定宣传页视频例外入库
-docs/06-讲解视频/output/*.mp4
-docs/06-讲解视频/宣传片/output/*.mp4
-frontend/*.mp4
-!frontend/project-video.mp4
-
-# 产品运行数据与测试产物
-var/
-uploads/
-coverage/
-*.db
-*.db-wal
-*.db-shm
-
-# 产品运行环境与构建产物
-.venv/
-.pytest_cache/
 .env.*
 !.env.example
 dist/
 test-results/
 playwright-report/
+coverage/
 *.tsbuildinfo
+
+# 用户数据和本机状态
+var/
+uploads/
+*.db
+*.db-wal
+*.db-shm

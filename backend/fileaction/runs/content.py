@@ -6,6 +6,10 @@ from fileaction.storage_adapters.temporary import TemporaryError
 from fileaction.workspaces.service import content_hash
 from .errors import RunError
 
+def conversation_text(answer):
+    questions = [q for q in answer.get('questions', []) if q not in answer['summary']]
+    return '\n\n'.join([answer['summary'], *questions])
+
 _COMMIT = """
 if redis.call('GET',KEYS[3])=='revoked' then return 'SESSION_REVOKED' end
 local now=tonumber(redis.call('TIME')[1])
@@ -32,6 +36,20 @@ return 'ok'
 class RunContentStore:
     def __init__(self,temporary): self.temporary=temporary
     async def get(self,actor,identifier): return await self.temporary.get(actor,'run',identifier)
+    async def draft(self, actor, identifier, value):
+        # The preview shares the temporary run's existing TTL and is never
+        # written to the durable event log. Logout deletes the run resource.
+        key = self.temporary._key(actor, 'run', identifier)
+        await self.temporary.redis.eval("""
+            if redis.call('GET',KEYS[2]) == 'revoked' or redis.call('EXISTS',KEYS[1]) == 0 then return 0 end
+            redis.call('HSET',KEYS[1],'stream_preview',ARGV[1]); return 1
+        """, 2, key, self.temporary.session_key(actor), value)
+
+    async def read_draft(self, actor, identifier):
+        return await self.temporary.redis.hget(self.temporary._key(actor, 'run', identifier), 'stream_preview')
+
+    async def clear_draft(self, actor, identifier):
+        await self.temporary.redis.hdel(self.temporary._key(actor, 'run', identifier), 'stream_preview')
     async def create(self,actor,identifier,value): return await self.temporary.create(actor,'run',value,resource_id=identifier)
     async def response(self,actor,identifier,number,raw):
         resource=await self.get(actor,identifier)
@@ -77,7 +95,10 @@ class RunContentStore:
         result=dict(run_id=identifier,workspace_id=workspace.id,answer_id=answer_id,envelope=answer,generated_at=now)
         commit=dict(answer_id=answer_id,hash=content_hash(result),revision=manifest['workspace_revision'])
         messages=list(workspace.value['messages'])
-        messages.append(dict(id=str(uuid4()),sequence=len(messages)+1,role='assistant',text=answer['summary'],answer_id=answer_id,run_id=identifier))
+        # Keep questions in the conversation history, so a later turn and a
+        # refreshed page preserve what the assistant actually asked.
+        message_text = conversation_text(answer)
+        messages.append(dict(id=str(uuid4()),sequence=len(messages)+1,role='assistant',text=message_text,answer_id=answer_id,run_id=identifier))
         answers={**workspace.value.get('answers',{}),identifier:result}
         workspace_value={**workspace.value,'messages':messages,'answers':answers,'active_run':None}
         if answer['artifact']:

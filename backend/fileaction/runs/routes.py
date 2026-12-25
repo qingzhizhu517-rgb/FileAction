@@ -57,6 +57,7 @@ async def events(identifier:str,request:Request,last_event_id:str|None=Header(de
     async def stream():
         nonlocal after
         heartbeat=0
+        last_draft=None
         while not await request.is_disconnected():
             try:
                 status=await svc.get(actor,identifier)
@@ -67,8 +68,14 @@ async def events(identifier:str,request:Request,last_event_id:str|None=Header(de
                 payload=dict(run_id=identifier,phase=item['phase'],occurred_at=item['occurred_at'].isoformat(),**item['safe_payload'])
                 yield 'id: '+str(after)+'\nevent: '+item['type']+'\ndata: '+json.dumps(payload,ensure_ascii=False)+'\n\n'
             if status['status'] not in {'queued','running'}: return
+            draft=await svc.content.read_draft(actor,identifier)
+            if draft:
+                if isinstance(draft,bytes): draft=draft.decode('utf-8')
+                if draft != last_draft:
+                    last_draft=draft
+                    yield 'event: draft\ndata: '+json.dumps({'run_id':identifier,'text':draft},ensure_ascii=False)+'\n\n'
             heartbeat+=1
-            if heartbeat>=15:
+            if heartbeat>=60:
                 yield ': heartbeat\n\n'; heartbeat=0
-            await asyncio.sleep(1)
+            await asyncio.sleep(0.25)
     return StreamingResponse(stream(),media_type='text/event-stream',headers={'Cache-Control':'no-cache','X-Accel-Buffering':'no'})

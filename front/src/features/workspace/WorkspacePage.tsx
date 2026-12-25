@@ -1,31 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { FileText, MessageCircle, ShieldCheck, ArrowLeft, MoreHorizontal } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router";
+import { MessageCircle, ArrowLeft, MoreHorizontal } from "lucide-react";
 import { useSession } from "../../app/session";
 import { ApiError, items } from "../../shared/api";
-import {
-  useWorkspaceRun,
-  phaseLabels,
-  terminalLabels,
-} from "./useWorkspaceRun";
-import { JUDGE_EXAMPLE } from "../files/judgeExample";
+import { useWorkspaceRun } from "./useWorkspaceRun";
 import { AnswerResult } from "./AnswerResult";
+import { ChatAnswer } from "./ChatAnswer";
+import { ContextPreviewDialog } from "./ContextPreviewDialog";
+import { WorkspaceMaterials } from "./WorkspaceMaterials";
+import { WorkspaceRunStatus } from "./WorkspaceRunStatus";
+import { DocumentSourceDialog } from "../files/DocumentSourceDialog";
 import { ClarificationPanel, type Clarification } from "./ClarificationPanel";
 import { ConfirmActionSuggestions } from "../actions/ConfirmActionSuggestions";
 import { SessionNotes } from "./SessionNotes";
 import { NextStepPanel } from "./NextStepPanel";
 import { MemoryLibrary } from "./MemoryLibrary";
 import { WorkspaceArtifacts } from "./WorkspaceArtifacts";
-import type { Candidate } from "./useWorkspaceRun";
+import type { Candidate, RunResult } from "./useWorkspaceRun";
 import "./workspace-run.css";
 import "./reading-workspace.css";
-import { Empty, ErrorNotice, Modal } from "../../shared/ui";
+import { ErrorNotice, Modal } from "../../shared/ui";
+import { Markdown } from "../../shared/Markdown";
 import type {
   Configuration,
   ContextPreview,
   DocumentItem,
-  SourceSegment,
   Workspace,
   WorkspaceFact,
   WorkspaceMessage,
@@ -63,8 +63,9 @@ function WorkspaceContent({ id }: { id: string }) {
   });
   const [goalDraft, setGoalDraft] = useState<string>();
   const [titleDraft, setTitleDraft] = useState<string>();
-  const location = useLocation();
-  const [text, setText] = useState(location.state?.judgeExample ? JUDGE_EXAMPLE.question : "");
+  const [text, setText] = useState("");
+  const [view, setView] = useState<"insight" | "chat">("insight");
+  const [latestInsight, setLatestInsight] = useState<{ result: RunResult; snapshot: Pick<ContextPreview, "manifest"> }>();
   const [embedQueryConsent, setEmbedQueryConsent] = useState(false);
   const [factText, setFactText] = useState("");
   const [editingFact, setEditingFact] = useState<WorkspaceFact>();
@@ -85,6 +86,22 @@ function WorkspaceContent({ id }: { id: string }) {
   const supplementLock = useRef(false);
   const w = workspace.data;
   const generation = useWorkspaceRun(api, id, w?.revision);
+  useEffect(() => { setLatestInsight(undefined); }, [w?.revision]);
+  const previousInsight = useQuery({
+    queryKey: [...key, 'previous-insight', w?.revision, items(messages.data).map(message => message.run_id).join(',')],
+    enabled: view === 'insight' && !latestInsight && !!w && !messages.isPending && generation.snapshot?.manifest.kind === 'chat',
+    queryFn: async ({ signal }) => {
+      const ids = [...new Set(items(messages.data).filter(message => message.role === 'assistant' && message.run_id).map(message => message.run_id!))].reverse().slice(0, 12);
+      for (const runId of ids) {
+        try {
+          const result = await api.request<RunResult>('/runs/' + encodeURIComponent(runId) + '/result', { signal });
+          if (result.context && result.context.kind !== 'chat' && result.context.workspace_id === id && result.context.workspace_revision === w?.revision) return { result, snapshot: { manifest: result.context } };
+        } catch (error) { if (signal.aborted) throw error; }
+      }
+      return null;
+    },
+  });
+  const insight = latestInsight ?? previousInsight.data;
   const recoveredRun = useRef("");
   // StrictMode 的首次清理会取消恢复请求；再次挂载必须允许读取缓存中的运行。
   useEffect(() => () => { recoveredRun.current = ""; }, []);
@@ -99,6 +116,8 @@ function WorkspaceContent({ id }: { id: string }) {
   }, [messages.data, messagesChanging, messages.isPending, w?.revision, generation.run, generation.submitting, generation.error]);
   useEffect(() => {
     if (!generation.result) return;
+    if (generation.snapshot && generation.snapshot.manifest.kind !== 'chat') setLatestInsight({ result: generation.result, snapshot: generation.snapshot });
+    if (generation.snapshot?.manifest.message) setText(value => value.trim() === generation.snapshot?.manifest.message ? "" : value);
     const answer = generation.result.envelope;
     setNotesCandidates(answer.memory_candidates);
     void cache.invalidateQueries({ queryKey: [...key, "messages"] });
@@ -243,100 +262,63 @@ function WorkspaceContent({ id }: { id: string }) {
         !ending &&
         titleDraft === undefined && <ErrorNotice error={error} />}
       <div className="workspace-grid">
-        <aside className="workspace-materials">
-          <h2>
-            <FileText size={17} /> 本次材料
-          </h2>
-          <p className="workspace-hint">原文是判断依据；读取不等于外发。</p>
-          {w.documents?.length ? (
-            w.documents.map((doc) => (
-              <button
-                key={doc.id}
-                className="workspace-file"
-                onClick={() => setSource(doc)}
-                aria-label={"阅读 " + doc.name}
-              >
-                <FileText size={20} />
-                <span>
-                  {doc.name}
-                  <small>
-                    {doc.parse_status === "ready"
-                      ? "原文已就绪"
-                      : "解析状态：" + doc.parse_status}
-                  </small>
-                </span>
-              </button>
-            ))
-          ) : (
-            <p>尚未选择材料。</p>
-          )}
-          <div className="workspace-privacy">
-            <ShieldCheck size={20} />
-            <strong>本次内容，默认临时</strong>
-            <p>
-              确认事实仅用于本次，不代表同意长期保存。发送模型前会展示具体范围。
-            </p>
-          </div>
-        </aside>
+        <WorkspaceMaterials documents={w.documents} onOpen={setSource} />
         <section className="workspace-conversation">
           <header>
             <h2>
               <MessageCircle size={18} /> 文件解读
             </h2>
           </header>
+          <nav className="workspace-view-tabs" aria-label="工作区视图">
+            <button type="button" aria-current={view === "insight" ? "page" : undefined} onClick={() => setView("insight")}>文件洞察</button>
+            <button type="button" aria-current={view === "chat" ? "page" : undefined} onClick={() => { setReadingComplete(false); setRequestKind("interpret"); setView("chat"); }}>和文启对话</button>
+          </nav>
           <div className="workspace-thread">
-            {(generation.run ||
-              generation.submitting ||
-              generation.error != null) && (
-              <section className="workspace-run" aria-label="本次生成状态">
-                <strong role="status">
-                  {generation.submitting
-                    ? "正在提交已确认请求…"
-                    : generation.run
-                      ? (terminalLabels[generation.run.status] ??
-                        phaseLabels[generation.run.phase] ??
-                        generation.run.phase)
-                      : "本次请求未完成"}
-                </strong>
-                {generation.run?.error_code && (
-                  <p>错误代码：{generation.run.error_code}</p>
-                )}
-                {generation.error != null && (
-                  <ErrorNotice
-                    error={generation.error}
-                    retry={generation.canRetryRead ? generation.retryRead : undefined}
-                  />
-                )}
-                {generation.run && generation.active && (
-                  <button
-                    disabled={generation.cancelling}
-                    onClick={() => void generation.cancel()}
-                  >
-                    取消本次生成
-                  </button>
-                )}
-                {generation.run?.status === "queued" && (
-                  <p className="run-hint">
-                    请求已进入等待队列。若长时间停留在此状态，通常表示本机尚未启动生成处理进程，或模型服务不可用；可以先取消，待服务就绪后重新预览。
-                  </p>
-                )}
-                {!generation.active && !generation.result && (
-                  <p>你的问题已保留。再次生成请重新预览并确认外发范围。</p>
-                )}
-              </section>
-            )}
-            {generation.result && generation.snapshot && (
-              <><AnswerResult
-                answer={generation.result.envelope}
-                snapshot={generation.snapshot}
+            {view === "chat" && (messagesChanging ? (
+              <p role="status">正在更新上下文并重新核对消息…</p>
+            ) : messages.error ? (
+              <ErrorNotice
+                error={messages.error}
+                retry={() => void messages.refetch()}
               />
+            ) : messages.isPending ? (
+              <p role="status">正在读取本次消息…</p>
+            ) : items(messages.data).length ? (
+              <div className="conversation-history" aria-label="对话记录">{items(messages.data).filter(m => !(generation.result && m.role === "assistant" && m.run_id === generation.result.run_id && (m.text === generation.result.envelope.summary || m.text === [generation.result.envelope.summary, ...generation.result.envelope.questions.filter(q => !generation.result!.envelope.summary.includes(q))].join("\n\n")))).map((m) => (
+                <article
+                  key={m.id}
+                  className={
+                    "workspace-message " +
+                    (m.role === "user" ? "from-user" : "")
+                  }
+                >
+                  <small>{m.role === "user" ? "你" : "文启 · 模型回复"}</small>
+                  {m.role === "assistant" ? <Markdown text={m.text} /> : <p>{m.text}</p>}
+                </article>
+              ))}</div>
+            ) : !generation.run && !generation.submitting ? (
+              <article className="chat-agent-turn"><div className="chat-avatar" aria-hidden="true">启</div><div className="chat-agent-content"><small>文启</small><p>文件已准备好。你希望我先帮你了解什么，或完成什么？</p></div></article>
+            ) : null)}
+            {view === "chat" && generation.active && generation.snapshot?.manifest.message && <article className="workspace-message from-user pending-message"><small>你</small><p>{generation.snapshot.manifest.message}</p></article>}
+            <WorkspaceRunStatus generation={generation} />
+            {generation.active && generation.draft && <article className="chat-agent-turn streaming-answer" aria-label="文启正在回复"><div className="chat-avatar" aria-hidden="true">启</div><div className="chat-agent-content"><small>文启 · 正在生成，内容待核对</small><Markdown text={generation.draft} /></div></article>}
+            {view === "chat" && generation.result && generation.snapshot && <ChatAnswer answer={generation.result.envelope} snapshot={generation.snapshot} />}
+            {view === "insight" && insight && (
+              <><AnswerResult
+                answer={insight.result.envelope}
+                snapshot={insight.snapshot}
+                showUnknowns={!clarifications?.items.length || readingComplete}
+              />
+              {insight.result.envelope.questions.length > 0 && <section className="insight-followup"><h3>接下来需要你的回答</h3>{insight.result.envelope.questions.map((question, index) => <p key={index}>{question}</p>)}<button type="button" onClick={() => { setView("chat"); setReadingComplete(false); }}>去对话中回答</button></section>}
+              {insight.result.envelope.action_candidates.length > 0 && <section className="insight-followup"><h3>可以考虑的下一步</h3><ul>{insight.result.envelope.action_candidates.map(item => <li key={item.id}>{item.text}</li>)}</ul></section>}
               <NextStepPanel continuing={continueAction} complete={readingComplete} disabled={busy || generation.active}
                 choose={() => setContinueAction(true)} finish={() => { setReadingComplete(true); setContinueAction(false); setRequestKind("interpret"); setPreview(undefined); }}
                 resume={() => { setReadingComplete(false); setRequestKind("interpret"); }} notes={() => setShowSession(true)} draft={chooseDraft} />
-              {continueAction && !readingComplete && generation.result.envelope.action_candidates.length > 0 && <details className="suggested-actions"><summary>将建议整理为行动记录</summary><ConfirmActionSuggestions key={generation.result.run_id} workspaceId={id} runId={generation.result.run_id}/></details>}
+              {continueAction && !readingComplete && insight.result.envelope.action_candidates.length > 0 && <details className="suggested-actions"><summary>将建议整理为行动记录</summary><ConfirmActionSuggestions key={insight.result.run_id} workspaceId={id} runId={insight.result.run_id}/></details>}
+              <button type="button" className="primary open-chat" onClick={() => { setView("chat"); setReadingComplete(false); setRequestKind("interpret"); }}>继续和文启对话</button>
               </>
             )}
-            {clarifications && clarifications.items.length > 0 && <details className="optional-clarifications" open={clarifications.items.length <= 3} hidden={readingComplete}>
+            {view === "insight" && clarifications && clarifications.items.length > 0 && <details className="optional-clarifications" open={clarifications.items.length <= 3} hidden={readingComplete}>
               <summary>查看待核实与可补充内容（{clarifications.items.length}）</summary><ClarificationPanel
               key={clarifications.runId}
               items={clarifications.items}
@@ -352,7 +334,7 @@ function WorkspaceContent({ id }: { id: string }) {
                 }),
                 upload: file => supplementOperation(async () => {
                   if (!file.size || file.size > 10 * 1024 * 1024) throw new ApiError(413, "FILE_TOO_LARGE", "请选择非空且不超过10 MiB的补充材料。");
-                  if (!/\.(txt|md|pdf|docx)$/i.test(file.name)) throw new ApiError(422, "FILE_UNSUPPORTED", "请使用 TXT、Markdown、PDF 或 DOCX 文件。");
+                  if (!/\.(txt|md|markdown|csv|tsv|json|xml|html|htm|log|pdf|doc|docx|ppt|pptx|pps|ppsx|xls|xlsx|xlsm)$/i.test(file.name)) throw new ApiError(422, "FILE_UNSUPPORTED", "请选择支持的文档、演示文稿、表格或文本文件。");
                   if ((w.documents?.length ?? 0) >= 20) throw new ApiError(422, "DOCUMENT_LIMIT", "本次材料最多20份，请先移除不需要的补充材料。");
                   const form = new FormData(); form.set("file", file); form.set("retention", "temporary"); form.set("consent_to_store", "false");
                   const doc = await api.request<DocumentItem>("/documents", { method: "POST", body: form });
@@ -374,38 +356,20 @@ function WorkspaceContent({ id }: { id: string }) {
                 preview: clarificationPreview,
               }}
             /></details>}
-            <WorkspaceArtifacts workspaceId={id} runId={generation.result?.run_id} />
-            {messagesChanging ? (
-              <p role="status">正在更新上下文并重新核对消息…</p>
-            ) : messages.error ? (
-              <ErrorNotice
-                error={messages.error}
-                retry={() => void messages.refetch()}
-              />
-            ) : messages.isPending ? (
-              <p role="status">正在读取本次消息…</p>
-            ) : items(messages.data).length ? (
-              <details className="reading-history"><summary>本次交流记录（{items(messages.data).length}）</summary>{items(messages.data).map((m) => (
-                <article
-                  key={m.id}
-                  className={
-                    "workspace-message " +
-                    (m.role === "user" ? "from-user" : "")
-                  }
-                >
-                  <small>{m.role === "user" ? "你" : "文启 · 模型回复"}</small>
-                  <p>{m.text}</p>
-                </article>
-              ))}</details>
-            ) : !generation.run && !generation.submitting ? (
-              <Empty title="这份文件，对现在的你意味着什么？">
-                可以先读原文，也可以直接提出问题。背景可跳过；不会自动生成答案。
-              </Empty>
-            ) : null}
+            {view === "insight" && <WorkspaceArtifacts workspaceId={id} runId={generation.result?.run_id} />}
+
           </div>
-          {!readingComplete && <><div className="conversation-start">
+          {!readingComplete && <>{view === "insight" && <div className="conversation-start">
             <h3>这份文件，对现在的你意味着什么？</h3>
-          </div>
+          </div>}
+          {requestKind === "generate_artifact" && (
+            <div className="draft-mode-banner" role="status">
+              <span>当前模式：沿用已确认上下文起草可编辑产物</span>
+              <button type="button" onClick={() => { setRequestKind("interpret"); setPreview(undefined); }}>
+                切回普通理解
+              </button>
+            </div>
+          )}
           <form
             className="workspace-composer"
             onSubmit={(e) => {
@@ -418,7 +382,7 @@ function WorkspaceContent({ id }: { id: string }) {
                     method: "POST",
                     body: {
                       expected_revision: w.revision,
-                      kind: requestKind,
+                      kind: view === "chat" && requestKind === "interpret" ? "chat" : requestKind,
                       message: text.trim(),
                       retrieval_mode: "full_text",
                       fact_ids: (w.facts ?? []).map((f) => f.id),
@@ -439,7 +403,7 @@ function WorkspaceContent({ id }: { id: string }) {
                 setText(e.target.value);
                 setPreview(undefined);
               }}
-              placeholder="例如：这份文件和我有关系吗？我需要注意什么？"
+              placeholder={view === "chat" ? "输入你的问题或回复…" : "例如：这份文件和我有关系吗？我需要注意什么？"}
               rows={3}
               maxLength={4000}
             />
@@ -461,7 +425,7 @@ function WorkspaceContent({ id }: { id: string }) {
                   w.status !== "active"
                 }
               >
-                开始理解
+                {view === "chat" ? "发送" : "开始理解"}
               </button>
             </div>
           </form></>}
@@ -591,7 +555,7 @@ function WorkspaceContent({ id }: { id: string }) {
       })} />}
 
       {source && (
-        <SourceReader doc={source} close={() => setSource(undefined)} />
+        <DocumentSourceDialog workspace doc={source} close={() => setSource(undefined)} />
       )}
       {titleDraft !== undefined && (
         <Modal
@@ -622,112 +586,43 @@ function WorkspaceContent({ id }: { id: string }) {
         </Modal>
       )}
       {preview && (
-        <Modal
-          title={preview.manifest.kind === "generate_artifact" ? "开始起草前确认范围" : "开始理解前确认范围"}
-          close={() => {
-            if (!busy) setPreview(undefined);
-          }}
-        >
-          <div className="context-preview">
-            {error != null && <ErrorNotice error={error} />}
-            {generationReady &&
-            preview.manifest.model.domain &&
-            preview.manifest.model.name ? (
-              <p>
-                文启会依据下列内容理解这份文件；这些内容将发送至{" "}
-                <strong>{preview.manifest.model.domain}</strong> 的{" "}
-                {preview.manifest.model.name}。本地临时保存不等于云端模型不可见。
-              </p>
-            ) : (
-              <p className="preview-blocked" role="status">
-                <strong>当前没有可用的模型服务。</strong>
-                这里只会展示将要使用的范围，并没有可发送的对象；提交后请求会停留在等待队列，不会产生解读结果。
-                请先在
-                <Link to="/settings">账号设置</Link>
-                中确认模型配置，或由部署方提供模型服务。
-              </p>
-            )}
-            {preview.manifest.retrieval_mode === "hybrid" && preview.manifest.embedding && <section>
-              <h3>独立查询向量外发</h3>
-              <p>本次查询及授权范围内的派生检索词会发至 <strong>{preview.manifest.embedding.domain}</strong> 的 {preview.manifest.embedding.model}（{preview.manifest.embedding.dimensions}维）。</p>
-              <p>查询：{preview.manifest.query_embedding_authorization?.query}；最多 {preview.manifest.query_embedding_authorization?.max_requests} 次批量、{preview.manifest.query_embedding_authorization?.max_queries} 条查询、{preview.manifest.query_embedding_authorization?.max_characters} 字符、{preview.manifest.query_embedding_authorization?.request_seconds} 秒。结果只覆盖命中片段。</p>
-              <label><input type="checkbox" checked={embedQueryConsent} onChange={e=>setEmbedQueryConsent(e.target.checked)} />同意将本次查询及授权上下文内的派生检索词发送给 Embedding 服务</label>
-            </section>}
-            <h3>本次目标</h3>
-            <p>{preview.manifest.goal || "未设定"}</p>
-            <h3>本次问题</h3>
-            <p>{preview.manifest.message}</p>
-            <h3>文件原文</h3>
-            {preview.manifest.documents.map((d) => (
-              <section key={d.document_version_id}>
-                <h4>{d.name}</h4>
-                {d.segments.map((s, i) => (
-                  <blockquote key={s.segment_id ?? i}>
-                    <small>{s.location ?? "原文片段"}</small>
-                    <p>{s.text}</p>
-                  </blockquote>
-                ))}
-              </section>
-            ))}
-            <h3>已确认背景</h3>
-            {preview.manifest.facts.length ? (
-              preview.manifest.facts.map((f) => <p key={f.id}>{f.text}</p>)
-            ) : (
-              <p>本次不发送背景。</p>
-            )}
-            <h3>历史消息</h3>
-            {preview.manifest.history.length ? (
-              preview.manifest.history.map((m) => <p key={m.id}>{m.text}</p>)
-            ) : (
-              <p>本次不发送历史消息。</p>
-            )}
-            <p>
-              预计 {preview.manifest.estimated_tokens} tokens · 范围：
-              {typeof preview.manifest.coverage === "string"
-                ? preview.manifest.coverage
-                : JSON.stringify(preview.manifest.coverage)}
-            </p>
-            <p>
-              预览有效至 {new Date(preview.expires_at).toLocaleTimeString()}
-              ；内容变化后需重新预览。
-            </p>
-            <div className="modal-actions">
-              <button disabled={busy} onClick={() => setPreview(undefined)}>
-                取消
-              </button>
-              <button
-                className="primary"
-                disabled={
-                  busy ||
-                  !generationReady ||
-                  (preview.manifest.retrieval_mode === "hybrid" &&
-                    !embedQueryConsent)
-                }
-                onClick={() =>
-                  void perform(async () => {
-                    if (Date.parse(preview.expires_at) <= Date.now()) {
-                      setPreview(undefined);
-                      throw new ApiError(
-                        409,
-                        "PREVIEW_EXPIRED",
-                        "外发预览已过期，请重新预览。",
-                      );
-                    }
-                    const confirmed = preview;
-                    setPreview(undefined);
-                    await generation.start(confirmed, w.revision, embedQueryConsent);
-                  })
-                }
-              >
-                {!generationReady
-                  ? "模型未配置，暂不能开始"
-                  : preview.manifest.kind === "generate_artifact"
-                    ? "同意发送并起草成果"
-                    : "开始本次理解"}
-              </button>
-            </div>
-          </div>
-        </Modal>
+        <ContextPreviewDialog
+          preview={preview}
+          allFacts={w.facts ?? []}
+          allHistory={items(messages.data)}
+          busy={busy}
+          error={error}
+          generationReady={generationReady}
+          embedQueryConsent={embedQueryConsent}
+          onConsentChange={setEmbedQueryConsent}
+          onUpdateSelection={(selection) =>
+            void perform(async () => {
+              setPreview(
+                await api.request<ContextPreview>(base + "/context-preview", {
+                  method: "POST",
+                  body: {
+                    expected_revision: w.revision,
+                    kind: preview.manifest.kind,
+                    message: preview.manifest.message,
+                    retrieval_mode: "full_text",
+                    fact_ids: selection.factIds,
+                    history_message_ids: selection.historyMessageIds,
+                  },
+                }),
+              );
+            })
+          }
+          onClose={() => setPreview(undefined)}
+          onConfirm={() => void perform(async () => {
+            if (Date.parse(preview.expires_at) <= Date.now()) {
+              setPreview(undefined);
+              throw new ApiError(409, "PREVIEW_EXPIRED", "外发预览已过期，请重新预览。");
+            }
+            const confirmed = preview;
+            setPreview(undefined);
+            await generation.start(confirmed, w.revision, embedQueryConsent);
+          })}
+        />
       )}
       {removeFact && (
         <Modal
@@ -790,66 +685,5 @@ function WorkspaceContent({ id }: { id: string }) {
         </Modal>
       )}
     </main>
-  );
-}
-function SourceReader({
-  doc,
-  close,
-}: {
-  doc: DocumentItem;
-  close: () => void;
-}) {
-  const { user, api } = useSession();
-  const [cursor, setCursor] = useState("");
-  const segments = useQuery({
-    queryKey: [user.id, "workspace-source", doc.id, cursor],
-    queryFn: ({ signal }) =>
-      api.request<
-        SourceSegment[] | { items: SourceSegment[]; next_cursor: string | null }
-      >(
-        "/documents/" +
-          encodeURIComponent(doc.id) +
-          "/segments" +
-          (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
-        { signal },
-      ),
-  });
-  return (
-    <Modal title={"文件原文 · " + doc.name} close={close}>
-      {segments.error ? (
-        <ErrorNotice
-          error={segments.error}
-          retry={() => void segments.refetch()}
-        />
-      ) : segments.isPending ? (
-        <p role="status">正在读取原文…</p>
-      ) : (
-        <div className="workspace-source">
-          {items(segments.data).map((s, i) => (
-            <section key={s.id ?? i}>
-              <small>{s.location || "原文片段"}</small>
-              <p>{s.text}</p>
-            </section>
-          ))}
-          {!items(segments.data).length && (
-            <p>暂时没有可读取的原文，请稍后重试。</p>
-          )}
-          {!Array.isArray(segments.data) && segments.data.next_cursor && (
-            <button
-              onClick={() =>
-                setCursor(
-                  !Array.isArray(segments.data)
-                    ? (segments.data.next_cursor ?? "")
-                    : "",
-                )
-              }
-            >
-              下一页原文
-            </button>
-          )}
-          {cursor && <button onClick={() => setCursor("")}>回到第一页</button>}
-        </div>
-      )}
-    </Modal>
   );
 }

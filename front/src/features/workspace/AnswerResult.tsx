@@ -3,18 +3,36 @@ import { useState } from "react";
 import type { ContextPreview } from "../../shared/types";
 import { Modal } from "../../shared/ui";
 import type { AnswerEnvelope, Evidence, Candidate } from "./useWorkspaceRun";
+import { Markdown } from "../../shared/Markdown";
+
 const kinds = {
-  document_fact: "文件事实",
-  user_fact: "已确认背景",
+  document_fact: "文件原文明确写明",
+  user_fact: "结合你已确认的背景",
   inference: "系统推断",
-  unknown: "未知信息",
+  unknown: "尚待核实 / 暂不确定",
 };
+
+function renderHighlightedSegment(text: string, quote: string) {
+  if (!quote) return text;
+  const idx = text.indexOf(quote);
+  if (idx === -1) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark>{quote}</mark>
+      {text.slice(idx + quote.length)}
+    </>
+  );
+}
+
 export function AnswerResult({
   answer,
   snapshot,
+  showUnknowns = true,
 }: {
   answer: AnswerEnvelope;
   snapshot: Pick<ContextPreview, "manifest">;
+  showUnknowns?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<Evidence>();
@@ -28,7 +46,7 @@ export function AnswerResult({
             aria-label={"查看来源 " + item.id + "-" + (i + 1)}
             onClick={() => { setSelected(ref); setSelectedClaim(item); }}
           >
-            {ref.type === "document" ? "文件来源" : "已确认背景"} {i + 1}
+            {ref.type === "document" ? "回到原文核对" : "核对已确认背景"} {i + 1}
           </button>
         ))}
       </div>
@@ -58,7 +76,7 @@ export function AnswerResult({
       : undefined;
   const claims = <div className="answer-details-grid">{answer.claims.map((claim) => (
     <article className={"answer-claim kind-" + claim.kind} key={claim.id}>
-      <strong>{kinds[claim.kind]}</strong>
+      <strong className="claim-layer-badge">{kinds[claim.kind]}</strong>
       <p>{claim.text}</p>
       {evidenceLinks(claim)}
     </article>
@@ -67,12 +85,12 @@ export function AnswerResult({
     <section className="workspace-answer" aria-label="本次模型解读">
       <div className="result-section-heading"><span className="result-step">01</span><div><p className="eyebrow">YOUR DOCUMENT, YOUR CONTEXT</p><h3>这份文件，与你的关系</h3></div></div>
       <DocumentHighlights snapshot={snapshot} />
-      <p className={"answer-summary" + (answer.summary.length > 300 && !expanded ? " summary-collapsed" : "")}>{answer.summary}</p>
+      <Markdown className={"answer-summary" + (answer.summary.length > 300 && !expanded ? " summary-collapsed" : "")} text={answer.summary} />
       {answer.summary.length > 300 && <button className="summary-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? "收起完整解读" : "展开完整解读"}</button>}
       <small className="answer-model-note">
         模型初稿 · 覆盖
         {answer.coverage === "full_selected_text" ? "所选全文" : "所选片段"}
-        ，不代表所有文件或未提供的信息。
+        ，三层依据分开标注，不把推断包装成事实。
       </small>
       {answer.claims.length > 3 ? (
         <details className="answer-claims" key={answer.summary}>
@@ -80,10 +98,20 @@ export function AnswerResult({
           {claims}
         </details>
       ) : claims}
+      {showUnknowns && answer.unknowns.length > 0 && (
+        <section className="answer-unknowns-card" aria-label="尚待核实事项">
+          <strong className="claim-layer-badge">尚待核实 / 暂不确定</strong>
+          <ul>
+            {answer.unknowns.map((item, idx) => (
+              <li key={idx}>{item}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {answer.artifact && (
         <section>
           <h4>{answer.artifact.title} · 模型初稿</h4>
-          <pre>{answer.artifact.body}</pre>
+          <Markdown text={answer.artifact.body} />
         </section>
       )}
       {selected && (
@@ -102,8 +130,11 @@ export function AnswerResult({
               <blockquote>{selected.quote}</blockquote>
               {segment ? (
                 <>
-                  <h4>本次授权原文范围</h4>
-                  <p>{segment.text}</p>
+                  <div className="evidence-highlight-header">
+                    <h4>本次授权原文范围</h4>
+                    <span className="evidence-highlight-badge">已高亮对应原文</span>
+                  </div>
+                  <p>{renderHighlightedSegment(segment.text, selected.quote)}</p>
                 </>
               ) : (
                 <p>

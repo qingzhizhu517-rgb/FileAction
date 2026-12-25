@@ -99,7 +99,7 @@ it("品牌 SVG 可按图像读取，内容与指定品牌素材一致", async ()
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toContain("image/svg+xml");
   const source = await readFile(
-    resolve(import.meta.dirname, "../../../../docs/01-产品方案/品牌素材/可行动事务Agent-文启图标.svg"),
+    resolve(import.meta.dirname, "../../../../frontend/wenqi-icon.svg"),
     "utf8",
   );
   expect(await response.text()).toBe(source);

@@ -9,7 +9,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FormalApp } from "../../app/FormalApp";
-import { JUDGE_EXAMPLE } from "../files/judgeExample";
 
 // HTTP替身与全部内容均为合成测试数据，不代表真实模型验收。
 let calls: { path: string; body: any; method: string }[];
@@ -24,7 +23,7 @@ it("首屏按文档主线先理解文件，不暴露检索技术选项", async (
   expect(screen.getByText("开始理解")).toBeInTheDocument();
 });
 it("分析入口收起低频操作和流程说明，保留原文与背景入口", async () => {
-  workspace.title = JUDGE_EXAMPLE.title;
+  workspace.title = "合成文件";
   render(<FormalApp />);
   await screen.findByLabelText("本次问题");
   expect(screen.queryByRole("region", { name: "合成示例体验指引" })).not.toBeInTheDocument();
@@ -100,6 +99,7 @@ it.each(["goal", "fact"])("领域修订后重新核对消息并隐藏旧助手�
     return originalFetch(url, init);
   });
   render(<FormalApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "和文启对话" }));
   expect(await screen.findByText("合成旧助手回复")).toBeInTheDocument();
   if (change === "goal") {
     fireEvent.change(screen.getByLabelText("本次目标"), { target: { value: "合成新目标" } });
@@ -472,7 +472,7 @@ beforeEach(() => {
         },
         embedding: { configured: false },
       });
-    if (path.endsWith("/segments"))
+    if (path.includes("/segments?"))
       return json({
         items: [
           {
@@ -733,6 +733,7 @@ it("第二次创建运行失败时保留错误，不自动恢复上一轮成功�
   render(<FormalApp />);
   await startRun();
   expect(await screen.findByText("合成有效结果")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "和文启对话" }));
   await screen.findByText("合成上一轮");
   await startRun();
   expect(await screen.findByRole("alert")).toHaveTextContent("合成二轮创建失败");

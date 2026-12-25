@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
         action = path.removeprefix('/api/v1/auth/')
         if data is None:
             if action=='options':
-                self._auth_response(200,{'registration_enabled':True,'demo':None})
+                self._auth_response(200,{'registration_enabled':True})
             elif action=='me':
                 self._auth_response(200,self.authenticated_user())
             elif action=='csrf':

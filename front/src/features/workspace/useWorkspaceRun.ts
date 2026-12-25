@@ -1,3 +1,5 @@
+import { newIdempotencyKey } from "../../shared/idempotency";
+import { subscribeRunEvents } from "./runEvents";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClient, ApiError } from "../../shared/api";
 import type { ContextPreview } from "../../shared/types";
@@ -69,12 +71,14 @@ export function useWorkspaceRun(
   const [run, setRun] = useState<Run>();
   const [snapshot, setSnapshot] = useState<Pick<ContextPreview, "manifest">>();
   const [result, setResult] = useState<RunResult>();
+  const [draft, setDraft] = useState("");
   const [error, setError] = useState<unknown>();
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const epoch = useRef(0);
   const controller = useRef<AbortController | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const closeEvents = useRef<(() => void) | undefined>(undefined);
   const creationLock = useRef(false);
   const cancelLock = useRef(false);
   const recoveryRequired = useRef(false);
@@ -84,9 +88,12 @@ export function useWorkspaceRun(
     recoveryRequired.current = false;
     recoveryRunId.current = undefined;
     controller.current?.abort();
+    closeEvents.current?.();
+    closeEvents.current = undefined;
     clearTimeout(timer.current);
     setRun(undefined);
     setResult(undefined);
+    setDraft("");
     setSnapshot(undefined);
     setError(undefined);
     setSubmitting(false);
@@ -99,6 +106,7 @@ export function useWorkspaceRun(
     return () => {
       epoch.current++;
       controller.current?.abort();
+      closeEvents.current?.();
       clearTimeout(timer.current);
     };
   }, [workspaceId, revision, invalidate]);
@@ -156,12 +164,19 @@ export function useWorkspaceRun(
           throw new ApiError(502, "INVALID_RESULT_CONTEXT", "解读来源与当前工作区不匹配，请重新读取。");
         if (answer.context) setSnapshot({ manifest: answer.context });
         setResult(answer);
+        setDraft("");
       } else if (running(next)) {
-        timer.current = setTimeout(
-          () => void refresh(next, token, signal),
-          800,
-        );
-      }
+        if (!closeEvents.current && typeof EventSource !== 'undefined') {
+          closeEvents.current = subscribeRunEvents(api.eventStreamUrl('/runs/' + encodeURIComponent(next.id) + '/events'), {
+            phase: phase => { if (live(token)) setRun(value => value && value.id === next.id ? { ...value, status: 'running', phase } : value); },
+            draft: value => { if (live(token)) setDraft(value); },
+            done: () => { closeEvents.current = undefined; if (live(token)) void refresh(next, token, signal); },
+            fallback: () => { closeEvents.current = undefined; if (live(token)) timer.current = setTimeout(() => void refresh(next, token, signal), 1500); },
+          });
+        } else if (!closeEvents.current) {
+          timer.current = setTimeout(() => void refresh(next, token, signal), 1500);
+        }
+      } else setDraft("");
     } catch (e) {
       if (
         live(token) &&
@@ -196,7 +211,7 @@ export function useWorkspaceRun(
         {
           method: "POST",
           signal,
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey: newIdempotencyKey(),
           body: {
             preview_id: preview.preview_id,
             manifest_hash: preview.manifest_hash,
@@ -228,6 +243,8 @@ export function useWorkspaceRun(
     cancelLock.current = true;
     setCancelling(true);
     clearTimeout(timer.current);
+    closeEvents.current?.();
+    closeEvents.current = undefined;
     const token = ++epoch.current;
     controller.current?.abort();
     controller.current = new AbortController();
@@ -261,6 +278,7 @@ export function useWorkspaceRun(
   return {
     run,
     result,
+    draft,
     snapshot,
     error,
     submitting,

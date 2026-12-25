@@ -227,31 +227,68 @@ it("上传保存到文件空间，不让用户选择存储方式且不自动向�
   });
 });
 
-it("示例入口先展示合成角色和保存说明，取消不上传也不调用模型", async () => {
-  window.history.replaceState(null, "", "/files");
-  const writes: string[] = [];
-  vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
-    if (options?.method === "POST") writes.push(url);
-    return Response.json({ data: url.endsWith("/auth/me") ? { id: "synthetic", display_name: "合成" } : url.endsWith("/config") ? { judge_example_available: true } : [] });
-  });
-  render(<FormalApp />);
-  fireEvent.click(await screen.findByRole("button", { name: "体验预设场景" }));
-  expect(screen.getByRole("dialog", { name: "开始一段示例体验" })).toBeInTheDocument();
-  expect(screen.getByText(/合成角色，仅用于本次体验/)).toBeInTheDocument();
-  expect(screen.getByText(/文件会保存到你的文件空间/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "取消" }));
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(writes).toHaveLength(0);
-});
-
-it("普通账号不显示管理员预设入口和对应空状态引导", async () => {
+it("文件空间不展示旧版评审预设入口", async () => {
   window.history.replaceState(null, "", "/files");
   vi.stubGlobal("fetch", async (url: string) => Response.json({ data:
-    url.endsWith("/auth/me") ? { id: "synthetic-personal", display_name: "合成个人用户" } :
-    url.endsWith("/config") ? { judge_example_available: false } : []
+    url.endsWith("/auth/me") ? { id: "synthetic", display_name: "合成用户" } :
+    url.endsWith("/config") ? { judge_example_available: true } : []
   }));
   render(<FormalApp />);
   await screen.findByText("还没有保存的文件");
   expect(screen.queryByRole("button", { name: "体验预设场景" })).not.toBeInTheDocument();
-  expect(screen.queryByText(/从上方合成示例开始体验/)).not.toBeInTheDocument();
+});
+
+it("删除文件前展示影响，取消不删除，确认提交已查看的版本", async () => {
+  window.history.replaceState(null, "", "/files");
+  const writes: { method?: string; body?: BodyInit | null }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.method === "DELETE") {
+      writes.push({ method: init.method, body: init.body });
+      return new Response(null, { status: 204 });
+    }
+    let data: unknown = [];
+    if (url.endsWith("/auth/me")) data = { id: "synthetic", display_name: "合成" };
+    if (url.endsWith("/auth/csrf")) data = { csrf_token: "synthetic-token" };
+    if (url.endsWith("/documents")) data = [{ id: "doc-1", name: "合成.txt", revision: 7, retention: "retained", parse_status: "ready", index_status: "not_requested" }];
+    if (url.endsWith("/deletion-impact")) data = { revision: 7, impact_hash: "synthetic-hash", workspaces: ["one"], answers: [], artifacts: [], indexes: [] };
+    return Response.json({ data });
+  });
+  render(<FormalApp />);
+  await screen.findByText("合成.txt");
+  fireEvent.click(screen.getByText("文件管理"));
+  fireEvent.click(screen.getByRole("button", { name: "删除文件" }));
+  expect(await screen.findByText(/受影响工作区：1/)).toBeVisible();
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
+  expect(writes).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "删除文件" }));
+  fireEvent.click(await screen.findByRole("button", { name: "确认删除文件" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(JSON.parse(writes[0].body as string)).toEqual({ expected_revision: 7, impact_hash: "synthetic-hash", confirmed: true });
+});
+
+it("文件原文按页读取，可继续查看和返回首页", async () => {
+  window.history.replaceState(null, "", "/files");
+  const reads: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    let data: unknown = [];
+    if (url.endsWith("/auth/me")) data = { id: "synthetic", display_name: "合成" };
+    if (url.endsWith("/documents")) data = [{ id: "doc-1", name: "合成.txt", revision: 1, retention: "retained", parse_status: "ready", index_status: "not_requested" }];
+    if (url.includes("/segments")) {
+      reads.push(url);
+      const query = new URL(url, "http://synthetic.local").searchParams;
+      data = query.has("cursor")
+        ? { items: [{ id: "s2", text: "合成第二页", location: "第2段" }], next_cursor: null }
+        : { items: [{ id: "s1", text: "合成第一页", location: "第1段" }], next_cursor: "signed-cursor" };
+    }
+    return Response.json({ data });
+  });
+  render(<FormalApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "预览原文" }));
+  expect(await screen.findByText("合成第一页")).toBeVisible();
+  expect(reads[0]).toContain("limit=20");
+  fireEvent.click(screen.getByRole("button", { name: "下一页原文" }));
+  expect(await screen.findByText("合成第二页")).toBeVisible();
+  expect(reads.some(url => url.includes("cursor=signed-cursor"))).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "回到第一页" }));
+  expect(await screen.findByText("合成第一页")).toBeVisible();
 });

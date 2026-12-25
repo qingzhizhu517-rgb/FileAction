@@ -66,7 +66,6 @@ async def options(request: Request):
     settings = request.app.state.settings
     response = envelope(request, {
         "registration_enabled": settings.registration_enabled,
-        "demo": {"username": settings.demo_username} if settings.demo_configured else None,
     })
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -99,18 +98,6 @@ async def register(request: Request, body: Register):
 async def login(request: Request, body: Login):
     user, token, csrf_token = await request.app.state.auth.login(body.username, body.password,
                                                                  request.client.host if request.client else "unknown")
-    return session_response(request, user, token, csrf_token)
-
-
-@router.post("/demo-login")
-async def demo_login(request: Request):
-    settings = request.app.state.settings
-    if not settings.demo_configured:
-        raise AuthError("DEMO_DISABLED", "当前未开放管理员体验入口", 403)
-    user, token, csrf_token = await request.app.state.auth.login(
-        settings.demo_username, settings.demo_password,
-        request.client.host if request.client else "unknown",
-    )
     return session_response(request, user, token, csrf_token)
 
 

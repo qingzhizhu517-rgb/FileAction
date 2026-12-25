@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test'
-import { mkdir } from 'node:fs/promises'
 
 // Formal UI contract tests: synthetic accounts and HTTP responses only.
 // This does not verify PostgreSQL, COS, Redis, Embedding or generation.
@@ -51,50 +50,56 @@ test('退出后第二个账号不继承前一个账号的文件缓存', async ({
   expect(await page.evaluate(() => localStorage.length)).toBe(0)
 })
 
-test('浏览器实际上传：默认临时，失败可恢复，关闭返回焦点', async ({ page }) => {
+test('上传失败后可重试，关闭对话框返回焦点', async ({ page }) => {
   await login(page, 'bob')
-  await page.getByRole('button', { name: '上传文件' }).click()
-  await page.getByLabel('选择文件').setInputFiles({ name: '合成通知.txt', mimeType: 'text/plain', buffer: Buffer.from('合成通知：仅作工程测试。') })
+  await page.route('**/api/v1/config', route => route.fulfill({ json: { data: { storage_notice_version: '1', cos: { configured: true } } } }))
+  await page.getByRole('button', { name: '上传并理解' }).click()
+  await page.getByLabel('选择文件', { exact: true }).setInputFiles({ name: '合成通知.txt', mimeType: 'text/plain', buffer: Buffer.from('合成通知：仅作工程测试。') })
+  await expect(page.getByText('已选择：合成通知.txt')).toBeVisible()
+  await expect(page.getByText(/点击“开始上传”即同意将原件保存/)).toBeVisible()
   const request = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/documents'))
   await page.getByRole('button', { name: '开始上传' }).click()
-  const sent = await request
-  expect(sent.postDataBuffer()?.toString('utf8')).toContain('temporary')
+  const body = (await request).postDataBuffer()?.toString('utf8') ?? ''
+  expect(body).toContain('retained')
+  expect(body).toContain('consent_to_store')
   await expect(page.getByRole('alert')).toContainText('临时存储暂不可用')
   await expect(page.getByRole('button', { name: '开始上传' })).toBeEnabled()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '上传文件' })).toBeFocused()
+  await expect(page.getByRole('button', { name: '上传并理解' })).toBeFocused()
 })
 
 for (const width of [390, 768, 1440]) {
-  test('高保真正式页面布局 ' + width, async ({ page }) => {
+  test('高保真正式页面布局 ' + width, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 960 })
     await login(page, 'alice')
     await expect(page.getByText('合成甲私有文件.txt')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await mkdir('../.planning/2026-10-03-formal-ui-verification', { recursive: true })
-    await page.screenshot({ path: '../.planning/2026-10-03-formal-ui-verification/files-' + width + '.png', fullPage: true })
+    await page.screenshot({ path: testInfo.outputPath('files-' + width + '.png'), fullPage: true })
   })
 }
 
-test('云存储授权在更换文件后撤销，上传成功不自动创建工作区', async ({ page }) => {
+test('更换文件后只上传最终选择，并进入新工作区', async ({ page }) => {
   await login(page, 'bob')
   let workspaces = 0
   await page.route('**/api/v1/config', route => route.fulfill({ json: { data: { storage_notice_version: '1', cos: { configured: true, region: '合成测试地域' } } } }))
-  await page.route('**/api/v1/workspaces', route => { workspaces++; return route.fulfill({ json: { data: { id: 'synthetic-w' } } }) })
+  await page.route('**/api/v1/workspaces', route => {
+    workspaces++
+    return route.fulfill({ json: { data: { id: 'synthetic-w' } } })
+  })
   await page.route('**/api/v1/documents', route => route.request().method() === 'POST'
-    ? route.fulfill({ status: 202, json: { data: { id: 'synthetic-upload', name: '合成乙.txt', retention: 'retained', parse_status: 'parsing', index_status: 'not_requested', revision: 1 } } })
+    ? route.fulfill({ status: 202, json: { data: { id: 'synthetic-upload', name: '合成乙.txt', retention: 'retained', parse_status: 'ready', index_status: 'not_requested', revision: 1 } } })
     : route.fulfill({ json: { data: [] } }))
-  await page.getByRole('button', { name: '上传文件' }).click()
-  await page.getByLabel('选择文件').setInputFiles({ name: '合成甲.txt', mimeType: 'text/plain', buffer: Buffer.from('合成甲') })
-  await page.getByRole('radio', { name: '保存到文件空间' }).check()
-  await page.getByRole('checkbox', { name: '我同意将此原件保存到上述云存储' }).check()
-  await page.getByLabel('选择文件').setInputFiles({ name: '合成乙.txt', mimeType: 'text/plain', buffer: Buffer.from('合成乙') })
-  await expect(page.getByRole('checkbox')).not.toBeChecked()
-  await expect(page.getByRole('button', { name: '开始上传' })).toBeDisabled()
-  await page.getByRole('checkbox').check()
-  await page.getByRole('button', { name: '开始上传' }).click()
-  await expect(page.getByText('合成乙.txt')).toBeVisible()
-  await expect(page).toHaveURL(/\/files$/)
+  await page.getByRole('button', { name: '上传并理解' }).click()
+  await page.getByLabel('选择文件', { exact: true }).setInputFiles({ name: '合成甲.txt', mimeType: 'text/plain', buffer: Buffer.from('合成甲') })
+  await page.getByLabel('选择文件', { exact: true }).setInputFiles({ name: '合成乙.txt', mimeType: 'text/plain', buffer: Buffer.from('合成乙') })
+  await expect(page.getByText('已选择：合成乙.txt')).toBeVisible()
   expect(workspaces).toBe(0)
+  const request = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/documents'))
+  await page.getByRole('button', { name: '开始上传' }).click()
+  const body = (await request).postDataBuffer()?.toString('utf8') ?? ''
+  expect(body).toContain('合成乙')
+  expect(body).not.toContain('合成甲')
+  await expect(page).toHaveURL(/\/workspaces\/synthetic-w$/)
+  expect(workspaces).toBe(1)
 })

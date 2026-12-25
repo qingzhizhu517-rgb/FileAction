@@ -5,7 +5,6 @@ import { Brand, ErrorNotice } from "../../shared/ui";
 import type { User } from "../../shared/types";
 type AuthOptions = {
   registration_enabled: boolean;
-  demo: { username: string } | null;
 };
 export function AuthForm({
   api,
@@ -19,12 +18,10 @@ export function AuthForm({
   const [error, setError] = useState<unknown>();
   const [created, setCreated] = useState(false);
   const [options, setOptions] = useState<AuthOptions>();
-  const [personal, setPersonal] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const lock = useRef(false);
-  const demo = !register && !personal ? options?.demo : null;
   useEffect(() => {
     const controller = new AbortController();
     void api.request<AuthOptions>("/auth/options", { signal: controller.signal })
@@ -38,7 +35,6 @@ export function AuthForm({
     setUsername("");
     setPassword("");
     setDisplayName("");
-    setPersonal(false);
   }, [register]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,9 +54,9 @@ export function AuthForm({
         });
         setCreated(true);
       }
-      const result = await api.request<{ user: User }>(demo ? "/auth/demo-login" : "/auth/login", {
+      const result = await api.request<{ user: User }>("/auth/login", {
         method: "POST",
-        ...(demo ? {} : { body: { username, password } }),
+        body: { username, password },
       });
       api.reset();
       setPassword("");
@@ -95,11 +91,11 @@ export function AuthForm({
         </div>
       </section>
       <section className="auth-card">
-        <h2>{register ? "创建你的文启账号" : demo ? "快速体验文启" : "欢迎回来"}</h2>
+        <h2>{register ? "创建你的文启账号" : "欢迎回来"}</h2>
         <p>
           {register
             ? "每个账号拥有独立的文件与工作区。"
-            : demo ? "管理员体验已就绪，也可以使用自己的账号。" : "登录，继续属于你的下一步。"}
+            : "登录，继续属于你的下一步。"}
         </p>
         {created && <p role="status">账号已创建{busy ? "，正在进入文件空间…" : "，请继续登录，无需再次注册。"}</p>}
         {register && options?.registration_enabled === false && <p role="status">当前未开放注册，请使用已有账号登录。</p>}
@@ -127,10 +123,10 @@ export function AuthForm({
                 maxLength={32}
                 pattern="[A-Za-z0-9_.\-]{3,32}"
                 aria-describedby={register ? "username-format" : undefined}
-                value={demo?.username ?? username}
-                readOnly={Boolean(demo) || created}
+                value={username}
+                readOnly={created}
                 disabled={busy}
-                onChange={(event) => { setPersonal(true); setUsername(event.target.value); }}
+                onChange={(event) => setUsername(event.target.value)}
                 required
               />
             </label>
@@ -144,18 +140,16 @@ export function AuthForm({
                 minLength={register ? 12 : undefined}
                 maxLength={128}
                 value={password}
-                placeholder={demo ? "体验密码已由服务端配置" : undefined}
-                disabled={busy || Boolean(demo)}
-                onChange={(event) => { setPersonal(true); setPassword(event.target.value); }}
-                required={!demo}
+                disabled={busy}
+                onChange={(event) => setPassword(event.target.value)}
+                required
               />
             </label>
             {register && <small>密码12–128字符；支持粘贴与密码管理器。</small>}
             {error != null && <ErrorNotice error={error} />}
             <button className="primary" disabled={busy || (register && !created && options?.registration_enabled === false)}>
-              {busy ? "请稍候…" : demo ? "进入管理员体验" : created ? "登录并继续" : register ? "注册并进入" : "登录"}
+              {busy ? "请稍候…" : created ? "登录并继续" : register ? "注册并进入" : "登录"}
             </button>
-            {demo && <button type="button" disabled={busy} onClick={() => setPersonal(true)}>使用个人账号</button>}
           </form>
         <p className="auth-switch">
           <Link

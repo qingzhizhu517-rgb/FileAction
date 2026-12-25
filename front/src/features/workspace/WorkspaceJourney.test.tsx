@@ -7,7 +7,7 @@ let calls: { path: string; method: string; body: any }[];
 let history: { id: string; role: string; text: string }[];
 let workspace: any;
 const result = { summary: "合成解读：你的项目可能有关，资格仍待核实。", coverage: "full_selected_text",
-  claims: [], questions: [], unknowns: [], memory_candidates: [{ id: "c1", text: "合成项目经历", evidence: [] }],
+  claims: [], questions: [] as string[], unknowns: [], memory_candidates: [{ id: "c1", text: "合成项目经历", evidence: [] }],
   action_candidates: [{ id: "a1", text: "合成下一步", evidence: [] }], artifact: null };
 const json = (data: unknown) => Response.json({ data });
 beforeEach(() => {
@@ -197,3 +197,42 @@ it("删除保留背景清除保存状态，再次主动保留使用新请求标�
   await retain();
   expect(keys).toHaveLength(2); expect(keys[1]).not.toBe(keys[0]);
 });
+it('保留文件洞察并进入对话，模型问题直接出现且下一轮携带历史', async () => {
+  result.questions = ['你希望先处理文件的哪一部分？']
+  try {
+    await interpret()
+    expect(screen.getByText('这份文件，与你的关系')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '继续和文启对话' }))
+    expect(screen.getByText('你希望先处理文件的哪一部分？')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('本次问题'), { target: { value: '先处理第一部分' } })
+    fireEvent.click(screen.getByRole('button', { name: '预览外发内容' }))
+    await screen.findByRole('dialog')
+    const request = calls.filter(c => c.path.endsWith('/context-preview')).at(-1)!
+    expect(request.body.kind).toBe('chat')
+    expect(request.body.history_message_ids).toEqual(['u1', 'a1'])
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(screen.getByRole('button', { name: '文件洞察' }))
+    expect(screen.getByText('这份文件，与你的关系')).toBeInTheDocument()
+  } finally { result.questions = [] }
+})
+it('对话后返回文件洞察仍显示原来的洞察结果', async () => {
+  const original = fetch; let resultCalls = 0
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/result')) {
+      resultCalls++
+      const response = await original(url, init)
+      if (resultCalls === 2) return json({ run_id:'journey-r', workspace_id:'journey-w', answer_id:'answer2', envelope:{...result, summary:'合成对话回答'} })
+      return response
+    }
+    return original(url, init)
+  })
+  await interpret()
+  fireEvent.click(screen.getByRole('button', { name:'继续和文启对话' }))
+  fireEvent.change(screen.getByLabelText('本次问题'), {target:{value:'继续问'}})
+  fireEvent.click(screen.getByRole('button', { name:'预览外发内容' }))
+  fireEvent.click(await screen.findByRole('button', { name:'开始本次理解' }))
+  expect(await screen.findByText('合成对话回答')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name:'文件洞察' }))
+  expect(screen.getByText(result.summary)).toBeInTheDocument()
+  expect(screen.queryByText('合成对话回答')).not.toBeInTheDocument()
+})

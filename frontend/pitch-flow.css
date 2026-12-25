@@ -1,4 +1,4 @@
-/* 按路演主线补足：阅读重点 → 有依据的个性化解读 → 用户选择 → 可编辑产物。 */
+/* 阅读路径：阅读重点 → 有依据的个性化解读 → 用户选择 → 可编辑产物。 */
 .organize-card[data-reading-focus="true"] { box-shadow: 0 0 0 1px rgb(230 173 25 / var(--reading-focus, 1)), 0 8px 20px #ad82131c; }
 .organize-card:not([data-reading-focus="true"]) { opacity: .54; }
 .radar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }

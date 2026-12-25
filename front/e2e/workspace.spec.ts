@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 // 合成HTTP合同测试，不是实际模型或持久化服务验收。
 for (const width of [390, 768, 1440]) {
-  test("临时工作区实际浏览器交互与外发确认 " + width, async ({ page }) => {
+  test("临时工作区实际浏览器交互与外发确认 " + width, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 960 });
     let generated = 0;
     let cancelled = false;
@@ -33,6 +33,7 @@ for (const width of [390, 768, 1440]) {
       if (path === "/auth/me")
         return data({ id: "u1", display_name: "合成账号" });
       if (path === "/auth/csrf") return data({ csrf_token: "test" });
+      if (path === "/config") return data({ generation: { configured: true, model: "合成合同模型", domain: "synthetic.example" } });
       if (path.endsWith("/segments"))
         return data([
           { id: "s1", text: "合成原文：材料要求尚待确认。", location: "第1段" },
@@ -167,18 +168,18 @@ for (const width of [390, 768, 1440]) {
     await page.getByRole("button", { name: "取消", exact: true }).click();
     expect(generated).toBe(0);
     await page.getByRole("button", { name: "预览外发内容" }).click();
-    await page.getByRole("button", { name: "同意发送并开始解读" }).click();
+    await page.getByRole("button", { name: "开始本次理解" }).click();
     await expect(page.getByRole("alert")).toContainText("合成模型失败");
     expect(generated).toBe(1);
     await page.getByRole("button", { name: "预览外发内容" }).click();
-    await page.getByRole("button", { name: "同意发送并开始解读" }).click();
+    await page.getByRole("button", { name: "开始本次理解" }).click();
     await expect(
       page.getByRole("button", { name: "取消本次生成" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "取消本次生成" }).click();
     await expect(page.getByText("本次生成已取消")).toBeVisible();
     await page.getByRole("button", { name: "预览外发内容" }).click();
-    await page.getByRole("button", { name: "同意发送并开始解读" }).click();
+    await page.getByRole("button", { name: "开始本次理解" }).click();
     await expect(page.getByText("合成结果：先核对材料要求")).toBeVisible();
     await page.getByRole("button", { name: "查看来源 c1-1" }).click();
     await expect(page.getByRole("dialog")).toContainText("第1段");
@@ -193,11 +194,40 @@ for (const width of [390, 768, 1440]) {
       ),
     ).toBe(true);
     await page.screenshot({
-      path:
-        "../.planning/2026-10-03-workspace-runs-4dff0066/workspace-result-" +
-        width +
-        ".png",
+      path: testInfo.outputPath("workspace-result-" + width + ".png"),
       fullPage: true,
     });
   });
+}
+
+for (const width of [390, 1440]) {
+  test(`长文件确认按钮在未滚动时完整可见 ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 })
+    await page.route('**/api/v1/**', async route => {
+      const path = new URL(route.request().url()).pathname.replace('/api/v1', '')
+      const respond = (data: unknown) => route.fulfill({ json: { data } })
+      if (path === '/auth/me') return respond({ id:'u1', display_name:'合成账号' })
+      if (path === '/auth/csrf') return respond({ csrf_token:'synthetic' })
+      if (path === '/config') return respond({ generation:{ configured:true, model:'合成模型', domain:'synthetic.example' } })
+      if (path.endsWith('/messages')) return respond({ items:[], next_cursor:null })
+      if (path.endsWith('/context-preview')) return respond({ preview_id:'p', manifest_hash:'h', expires_at:new Date(Date.now()+120000).toISOString(), manifest:{kind:'interpret',retrieval_mode:'full_text', model:{name:'合成模型',domain:'synthetic.example'}, documents:[{document_id:'d',document_version_id:'v',name:'长文件.txt',segments:Array.from({length:300},(_,i)=>({segment_id:String(i),text:`第${i}行：合成材料`,location:`第${i}行`}))}],facts:[],history:[],goal:'',message:'',coverage:'full_selected_text',estimated_tokens:1000} })
+      if (path === '/workspaces/w') return respond({id:'w',title:'合成工作区',revision:1,status:'active',retention:'temporary',documents:[],facts:[]})
+      return respond({items:[],next_cursor:null})
+    })
+    await page.goto('/workspaces/w')
+    await page.getByRole('button',{name:'预览外发内容'}).click()
+    const dialog=page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    const geometry=await dialog.evaluate(element=>{
+      const body=element.querySelector<HTMLElement>('.preview-scroll')!
+      const button=element.querySelector<HTMLElement>('.preview-footer .primary')!
+      const modal=element.getBoundingClientRect(), rect=button.getBoundingClientRect()
+      return {outerTop:element.scrollTop,innerTop:body.scrollTop,innerScrollable:body.scrollHeight>body.clientHeight,buttonTop:rect.top,buttonBottom:rect.bottom,modalTop:modal.top,modalBottom:modal.bottom,viewportHeight:innerHeight}
+    })
+    expect(geometry.outerTop).toBe(0)
+    expect(geometry.innerTop).toBe(0)
+    expect(geometry.innerScrollable).toBe(true)
+    expect(geometry.buttonTop).toBeGreaterThanOrEqual(geometry.modalTop)
+    expect(geometry.buttonBottom).toBeLessThanOrEqual(Math.min(geometry.modalBottom,geometry.viewportHeight))
+  })
 }

@@ -74,7 +74,10 @@ class BoundedAgent:
             return {'node':'validating'}
         graph=StateGraph(State)
         for name,fn in [('planning',plan),('resolving_evidence',resolve),('generating',generate),('validating',validate)]: graph.add_node(name,fn)
-        graph.add_edge(START,'planning' if manifest['kind'] in {'chat','propose_actions'} else 'resolving_evidence')
+        # Full-text conversation can answer directly from authorized context;
+        # hybrid retrieval still plans its searches before retrieval.
+        needs_plan = manifest['kind'] == 'propose_actions' or (manifest['kind'] == 'chat' and manifest.get('retrieval_mode') == 'hybrid')
+        graph.add_edge(START,'planning' if needs_plan else 'resolving_evidence')
         graph.add_edge('planning','resolving_evidence')
         graph.add_edge('resolving_evidence','generating')
         graph.add_edge('generating','validating')

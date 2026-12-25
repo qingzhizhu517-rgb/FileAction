@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiClient } from "../../shared/api";
@@ -52,28 +52,9 @@ it("注册已成功但登录失败时重试登录，不重复注册", async () =
   await waitFor(() => expect(onLogin).toHaveBeenCalledWith(user));
   expect(registrations).toBe(1);
 });
-it("显式启用的体验入口预填账号，真实密码不返回浏览器", async () => {
-  const requests: { path: string; body?: BodyInit | null }[] = [];
-  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
-    requests.push({ path, body: init?.body });
-    if (path.endsWith("/options")) return json({ registration_enabled: true, demo: { username: "admin" } });
-    if (path.endsWith("/csrf")) return json({ csrf_token: "synthetic-token" });
-    return json({ user });
-  });
-  const onLogin = mount();
-  await screen.findByRole("button", { name: "进入管理员体验" });
-  expect(screen.getByLabelText("账号")).toHaveValue("admin");
-  expect(screen.getByLabelText("密码")).toHaveAttribute("placeholder", "体验密码已由服务端配置");
-  expect(screen.getByLabelText("密码")).toHaveValue("");
-  fireEvent.click(screen.getByRole("button", { name: "进入管理员体验" }));
-  await waitFor(() => expect(onLogin).toHaveBeenCalledWith(user));
-  expect(requests.find(item => item.path.endsWith("/demo-login"))?.body).toBeUndefined();
-  expect(localStorage.length).toBe(0);
-});
-it("切换个人账号后输入为空且不再使用体验登录", async () => {
+it("登录页始终要求用户输入账号密码", async () => {
   vi.stubGlobal("fetch", async () => json({ registration_enabled: true, demo: { username: "admin" } }));
-  mount();
-  fireEvent.click(await screen.findByRole("button", { name: "使用个人账号" }));
+  await act(async () => { mount(); });
   expect(screen.getByLabelText("账号")).toHaveValue("");
   expect(screen.getByLabelText("密码")).toBeEnabled();
   expect(screen.getByRole("button", { name: "登录" })).toBeInTheDocument();

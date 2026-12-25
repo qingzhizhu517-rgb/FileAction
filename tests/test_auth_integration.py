@@ -58,7 +58,7 @@ class AccountIntegrationTests(unittest.TestCase):
         self.assertEqual(self.request('/api/v1/auth/me')[0],401)
         user=self.signup()
         self.assertEqual(self.request('/api/v1/auth/me')[1]['data']['id'],user['id'])
-        self.assertEqual(self.request('/api/v1/auth/options')[1]['data']['demo'],None)
+        self.assertEqual(self.request('/api/v1/auth/options')[1]['data'], {'registration_enabled': True})
         token=self.token()
         self.assertEqual(self.request('/api/status',headers={'X-FileAction-Token':token})[0],200)
         self.assertEqual(self.auth('logout')[0],204)

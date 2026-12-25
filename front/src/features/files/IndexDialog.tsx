@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from "../../shared/idempotency";
 import {useEffect,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import type {ApiClient} from '../../shared/api';
@@ -33,7 +34,7 @@ export function IndexDialog({doc,api,userId,close}: {doc:DocumentItem;api:ApiCli
     setPreview(await api.request<Preview>(base+'/index-preview',{method:'POST',body:{expected_revision:current.revision,document_version_id:current.current_version_id}}));
   })}
   async function create(){if(!preview||!consent)return;await perform(async()=>{
-    const next=await api.request<Job>(base+'/indexes',{method:'POST',idempotencyKey:crypto.randomUUID(),body:{preview_id:preview.preview_id,manifest_hash:preview.manifest_hash,expected_revision:preview.revision,consent_to_embed:true,...(job.data&&['failed','interrupted'].includes(job.data.status)?{retry_job_id:job.data.id,accept_possible_duplicate_cost:duplicateCost}:{})}});
+    const next=await api.request<Job>(base+'/indexes',{method:'POST',idempotencyKey:newIdempotencyKey(),body:{preview_id:preview.preview_id,manifest_hash:preview.manifest_hash,expected_revision:preview.revision,consent_to_embed:true,...(job.data&&['failed','interrupted'].includes(job.data.status)?{retry_job_id:job.data.id,accept_possible_duplicate_cost:duplicateCost}:{})}});
     cache.setQueryData(remembered,next.id);cache.setQueryData([userId,'index-job',next.id],next);setJobId(next.id);setPreview(undefined);setConsent(false);setDeleted(false);
   })}
   return <Modal title={'语义索引 · '+doc.name} close={()=>{if(!busy)close()}}>

@@ -218,21 +218,3 @@
     min-width: 140px;
   }
 }
-
-.judge-example { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 16px; align-items: center; border-top: 1px solid #e6e2d6; border-bottom: 1px solid #e6e2d6; padding: 15px 0; margin: 0 0 18px; background: transparent; }
-.judge-example-icon { display: grid; place-items: center; width: 50px; height: 60px; color: #987526; background: #f7efd9; border-radius: 6px 14px 6px 6px; }
-.judge-example h2 { font-size: 15px; margin: 3px 0 4px; font-weight: 600; }
-.judge-example p { font-size: 13px; line-height: 1.8; margin: 0; color: #736a57; }
-.judge-example-steps { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 11px; color: #857449; margin-top: 12px; }
-.judge-example-actions { display: flex; align-items: center; flex-direction: column; gap: 6px; }
-.judge-example-actions > button { min-height: 44px; white-space: nowrap; }
-.judge-example-actions .judge-own-file { border: 0; background: none; font-size: 12px; color: #766d5c; }
-.judge-example-background { margin: 20px 0; padding: 16px 20px; border-left: 3px solid #d6aa3f; background: #fffbef; font-size: 14px; line-height: 1.9; }
-@media (max-width: 720px) {
-  .judge-example { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 10px 0; }
-  .judge-example-icon, .judge-example p, .judge-example-actions .judge-own-file { display: none; }
-  .judge-example .eyebrow { font-size: 10px; }
-  .judge-example h2 { font-size: 13px; line-height: 1.4; margin: 3px 0 0; }
-  .judge-example-actions { grid-column: 2; grid-row: 1; }
-  .judge-example-actions > button { min-height: 44px; padding: 7px 8px; font-size: 11px; }
-}

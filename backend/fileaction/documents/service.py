@@ -19,6 +19,27 @@ from fileaction.storage_adapters.cos import CosBlobStore, ObjectRef, StorageErro
 from fileaction.storage_adapters.temporary import TemporaryStore, TemporaryError
 
 
+def _references_document(value: object, document_id: str) -> bool:
+    """识别结构化文件引用；用户正文中的相同字符不构成依赖。"""
+    if isinstance(value, list):
+        return any(_references_document(item, document_id) for item in value)
+    if not isinstance(value, dict):
+        return False
+    for key, item in value.items():
+        if key in {"document_id", "primary_document_id", "source_document_id"} and item == document_id:
+            return True
+        if key in {"document_ids", "temporary_document_ids"} and isinstance(item, list) and document_id in item:
+            return True
+        if key == "documents" and isinstance(item, list) and any(
+            doc == document_id or (isinstance(doc, dict) and doc.get("id") == document_id)
+            for doc in item
+        ):
+            return True
+        if _references_document(item, document_id):
+            return True
+    return False
+
+
 class DocumentError(ValueError):
     pass
 
@@ -43,7 +64,7 @@ async def parse_isolated(filename: str, content: bytes) -> Document:
         task = asyncio.create_task(asyncio.to_thread(subprocess.run,
             [sys.executable, "-m", "fileaction.documents.parse_worker"],
             input=filename.encode("utf-8") + b"\n" + content,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
             cwd=Path(__file__).resolve().parents[2],
         ))
         cancelled = await _settle(task)
@@ -285,17 +306,16 @@ class DocumentService:
             indexes: list[str] = []
             previews: list[str] = []
             for resource in await self.temporary.list(actor, "workspace"):
-                raw = json.dumps(resource.value, ensure_ascii=False)
-                if document_id in raw:
+                if _references_document(resource.value, document_id):
                     workspaces.append(resource.id)
             for resource in await self.temporary.list(actor, "run"):
-                if document_id in json.dumps(resource.value, ensure_ascii=False):
+                if _references_document(resource.value, document_id):
                     runs.append(resource.id)
             for resource in await self.temporary.list(actor, "index"):
-                if document_id in json.dumps(resource.value, ensure_ascii=False):
+                if _references_document(resource.value, document_id):
                     indexes.append(resource.id)
             for resource in await self.temporary.list(actor, "preview"):
-                if document_id in json.dumps(resource.value, ensure_ascii=False):
+                if _references_document(resource.value, document_id):
                     previews.append(resource.id)
             impact = {"document_id": document_id, "revision": value["revision"],
                       "workspaces": sorted(workspaces), "runs": sorted(runs), "answers": [], "facts": [], "artifacts": [], "indexes": sorted(indexes), "previews": sorted(previews),
@@ -321,27 +341,27 @@ class DocumentService:
         current = await self._value(actor, document_id)
         if current["retention"] == "temporary":
             for resource in await self.temporary.list(actor, "run"):
-                if document_id in json.dumps(resource.value, ensure_ascii=False):
+                if _references_document(resource.value, document_id):
                     await self.temporary.delete(actor, "run", resource.id)
             for kind in ("index", "preview"):
                 for resource in await self.temporary.list(actor, kind):
-                    if document_id in json.dumps(resource.value, ensure_ascii=False):
+                    if _references_document(resource.value, document_id):
                         await self.temporary.delete(actor, kind, resource.id)
             for resource in await self.temporary.list(actor, "workspace"):
-                if document_id not in json.dumps(resource.value, ensure_ascii=False):
+                if not _references_document(resource.value, document_id):
                     continue
                 value = dict(resource.value)
                 value["documents"] = [d for d in value.get("documents", []) if d.get("id") != document_id]
                 value["source_deleted_documents"] = sorted(set(value.get("source_deleted_documents", [])) | {document_id})
-                value["facts"] = [dict(f, source_deleted=True) if document_id in json.dumps(f, ensure_ascii=False) else f for f in value.get("facts", [])]
+                value["facts"] = [dict(f, source_deleted=True) if _references_document(f, document_id) else f for f in value.get("facts", [])]
                 answers = {}
                 for key, answer in value.get("answers", {}).items():
                     answers[key] = (dict(answer, validity="source_deleted", envelope=None)
-                                    if document_id in json.dumps(answer, ensure_ascii=False) else answer)
+                                    if _references_document(answer, document_id) else answer)
                 value["answers"] = answers
                 artifacts = []
                 for artifact in value.get("artifacts", []):
-                    if artifact.get("author_kind") == "model" and document_id in json.dumps(artifact, ensure_ascii=False):
+                    if artifact.get("author_kind") == "model" and _references_document(artifact, document_id):
                         artifacts.append(dict(artifact, validity="source_deleted", body=None, sources=[]))
                     else:
                         artifacts.append(artifact)
